@@ -27,14 +27,13 @@ A unified student platform for learning, skill development, career exploration, 
 
 The frontend provides an interactive and responsive interface through which students can manage their learning journey, showcase their skills, explore career opportunities, and connect with other students.
 
-> ⚠️ **Note:** This frontend currently runs as an interactive UI demonstration using local state and `localStorage` persistence with clearly labeled illustrative mock data. Features that depend on backend APIs, databases, AI models, OCR, or speech recognition require live backend integration.
 
 ---
 
 ## 🖼️ Preview
 
 ### Dashboard
-![MentoAI Dashboard](assets/dashboard.png)
+![MentoAI Dashboard](public/dashboard.png)
 
 ### Custom 404 Error Page
 ![MentoAI 404 Illustration](public/images/mentoai-404.jpg)
@@ -92,28 +91,6 @@ The frontend provides an interactive and responsive interface through which stud
 - 🔔 **Notifications** (`/notifications`) with category tabs, search/sort, three-dot action menus, slide-over detail panel, and empty states.
 - ⚙️ **Settings** (`/settings`) with 7 sections, live **Theme**, **Font Size**, and **Accent Color** (`--mento-accent`) controls, and JSON data export.
 - 🔐 **Auth & Legal Pages**: Login/Signup modal (local demo mode), Password Reset (`/reset-password`), Contact & Support (`/contact`), Privacy Policy (`/privacy`), Terms of Service (`/terms`), and illustrated **404 Error Page** (`*`).
-
----
-
-## 📸 Screenshots
-
-Capture and place screenshots in `assets/` to display them here:
-
-| Page | Preview |
-|---|---|
-| 📊 Dashboard | `assets/dashboard.png` |
-| 📚 Academic Companion | `assets/academic-companion.png` |
-| 🛡️ Skill Passport | `assets/skill-passport.png` |
-| 🎯 Career Guidance | `assets/career-guidance.png` |
-| 💼 Internship Matching | `assets/internship-matching.png` |
-| 🤝 Team Builder | `assets/team-builder.png` |
-| 🔔 Notifications | `assets/notifications.png` |
-| ⚙️ Settings | `assets/settings.png` |
-
-Example embed:
-```md
-![Dashboard](assets/dashboard.png)
-```
 
 ---
 
@@ -283,16 +260,6 @@ AI Campus Companion and Multilingual Voice Assistant support students across the
 
 ---
 
-## 🔮 Future Enhancements
-
-- [ ] Reconnect live Supabase / backend authentication and database persistence
-- [ ] Real AI-powered academic assistance, OCR document processing, and skill extraction
-- [ ] Live institution-backed skill verification workflows
-- [ ] Real-time internship listings and push/email notifications
-- [ ] Live speech recognition and multilingual voice responses
-
----
-
 ## 🤝 Contribution
 
 1. Fork the repository.
@@ -308,14 +275,11 @@ AI Campus Companion and Multilingual Voice Assistant support students across the
 | Detail | Description |
 |---|---|
 | Project Name | MentoAI |
-| Repository | MentoAI Frontend |
+| Repository | MentoAI |
 | Project Category | AI in Education |
 | Development | Hackathon Project |
 | Application Type | Responsive Web Application |
-
-## 👥 Team
-
-Add your team members and their responsibilities here.
+ 
 
 ---
 
