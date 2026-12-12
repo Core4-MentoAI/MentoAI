@@ -26,18 +26,7 @@ A unified student platform for learning, skill development, career exploration, 
 **MentoAI** is a student-focused web application designed to bring essential academic and career development tools together in one platform.
 
 The frontend provides an interactive and responsive interface through which students can manage their learning journey, showcase their skills, explore career opportunities, and connect with other students.
-
-
----
-
-## 🖼️ Preview
-
-### Dashboard
-![MentoAI Dashboard](public/dashboard.png)
-
-### Custom 404 Error Page
-![MentoAI 404 Illustration](public/images/mentoai-404.jpg)
-
+ 
 ---
 
 ## ✨ Features
@@ -207,7 +196,7 @@ MentoAi/
 
 ### 1. Clone the Repository
 ```bash
-git clone <YOUR_GITHUB_REPOSITORY_URL>
+git clone https://github.com/Core4-MentoAI/MentoAI.git
 ```
 
 ### 2. Navigate to the Project Folder
