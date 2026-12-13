@@ -10,6 +10,7 @@ import { LegalPage } from './pages/LegalPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { DashboardShellPage } from './pages/DashboardShellPage';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { AppErrorBoundary } from './components/AppErrorBoundary';
 
 const AuthRouteRedirect: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => {
   const { user, loading, openAuthModal } = useAuth();
@@ -28,11 +29,12 @@ const AuthRouteRedirect: React.FC<{ mode: 'login' | 'signup' }> = ({ mode }) => 
 
 export function App() {
   return (
-    <AuthProvider>
-      <BrowserRouter>
-        <Toaster position="top-right" richColors closeButton />
-        <AuthModal />
-        <Routes>
+    <AppErrorBoundary>
+      <AuthProvider>
+        <BrowserRouter>
+          <Toaster position="top-right" richColors closeButton />
+          <AuthModal />
+          <Routes>
           <Route path="/" element={<LandingPage />} />
           <Route path="/login" element={<AuthRouteRedirect mode="login" />} />
           <Route path="/signup" element={<AuthRouteRedirect mode="signup" />} />
@@ -110,9 +112,10 @@ export function App() {
             }
           />
           <Route path="*" element={<NotFoundPage />} />
-        </Routes>
-      </BrowserRouter>
-    </AuthProvider>
+          </Routes>
+        </BrowserRouter>
+      </AuthProvider>
+    </AppErrorBoundary>
   );
 }
 

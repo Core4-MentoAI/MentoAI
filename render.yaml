@@ -46,6 +46,61 @@ services:
       - type: rewrite
         source: /*
         destination: /index.html
+    headers:
+      - path: /
+        name: Cache-Control
+        value: no-cache, no-store, must-revalidate
+      - path: /index.html
+        name: Cache-Control
+        value: no-cache, no-store, must-revalidate
+      - path: /dashboard
+        name: Cache-Control
+        value: no-cache, no-store, must-revalidate
+      - path: /passport
+        name: Cache-Control
+        value: no-cache, no-store, must-revalidate
+      - path: /career
+        name: Cache-Control
+        value: no-cache, no-store, must-revalidate
+      - path: /internships
+        name: Cache-Control
+        value: no-cache, no-store, must-revalidate
+      - path: /teams
+        name: Cache-Control
+        value: no-cache, no-store, must-revalidate
+      - path: /team-builder
+        name: Cache-Control
+        value: no-cache, no-store, must-revalidate
+      - path: /companion
+        name: Cache-Control
+        value: no-cache, no-store, must-revalidate
+      - path: /settings
+        name: Cache-Control
+        value: no-cache, no-store, must-revalidate
+      - path: /notifications
+        name: Cache-Control
+        value: no-cache, no-store, must-revalidate
+      - path: /login
+        name: Cache-Control
+        value: no-cache, no-store, must-revalidate
+      - path: /signup
+        name: Cache-Control
+        value: no-cache, no-store, must-revalidate
+      - path: /reset-password
+        name: Cache-Control
+        value: no-cache, no-store, must-revalidate
+      - path: /contact
+        name: Cache-Control
+        value: no-cache, no-store, must-revalidate
+      - path: /privacy
+        name: Cache-Control
+        value: no-cache, no-store, must-revalidate
+      - path: /terms
+        name: Cache-Control
+        value: no-cache, no-store, must-revalidate
+      - path: /assets/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
     envVars:
       - key: VITE_API_BASE_URL
         value: https://mentoai-backend-woqg.onrender.com/api/v1
