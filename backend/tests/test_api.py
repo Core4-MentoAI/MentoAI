@@ -133,6 +133,15 @@ def test_roadmap_and_matching_keep_eligibility_separate():
         assert result.json()["match_percentage"] == 0
         assert result.json()["eligibility_status"] == "INSUFFICIENT_INFORMATION"
         assert set(result.json()["missing_skills"]) == {"Python", "SQL"}
+        explanation = client.post(f"/api/v1/matching/results/{result.json()['id']}/explain", headers=headers)
+        assert explanation.status_code == 200
+        assert explanation.json()["match_percentage"] == result.json()["match_percentage"]
+        assert explanation.json()["eligibility_status"] == result.json()["eligibility_status"]
+        outsider = client.post("/api/v1/auth/register", json={
+            "email": "match-explanation-outsider@example.edu", "password": "safe-password-123", "full_name": "Outsider"
+        })
+        outsider_headers = {"Authorization": f"Bearer {outsider.json()['access_token']}"}
+        assert client.post(f"/api/v1/matching/results/{result.json()['id']}/explain", headers=outsider_headers).status_code == 404
     app.dependency_overrides.clear()
 
 

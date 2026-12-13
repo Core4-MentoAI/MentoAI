@@ -42,6 +42,13 @@ Edit `.env` before running the API. `JWT_SECRET_KEY` must be replaced with a lon
 | `MATCHING_EVIDENCE_WEIGHT` | `1.0` | Score credit for a non-rejected evidence record. |
 | `MATCHING_CLAIM_WEIGHT` | `0.5` | Score credit for a self-declared claim without evidence. |
 | `CORS_ORIGINS` | `http://localhost:5173` | Comma-separated allowed frontend origins. |
+| `GEMINI_API_KEY` | unset | Optional backend-only Google AI Studio key; never put this in frontend variables or source control. |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model code. |
+| `GEMINI_ENABLED` | `false` | Must be explicitly set to `true` to make provider calls. |
+| `GEMINI_TIMEOUT_SECONDS` | `15` | Request timeout, maximum 60 seconds. |
+| `GEMINI_REQUESTS_PER_HOUR` | `10` | Per-user process-local request limit. |
+| `GEMINI_MAX_INPUT_CHARS` | `16000` | Maximum context characters sent per call. |
+| `GEMINI_MAX_OUTPUT_TOKENS` | `600` | Maximum generated output tokens. |
 | `APP_NAME` | `CareerBridge AI API` | FastAPI title. |
 | `API_PREFIX` | `/api/v1` | REST API version prefix. |
 
@@ -63,6 +70,12 @@ For PostgreSQL, set `DATABASE_URL` to a `postgresql://...` or `postgresql+psycop
 The repository root `render.yaml` defines a paid FastAPI web service rooted at this directory and a PostgreSQL 16 database. Render injects the database's internal connection string into `DATABASE_URL`. The service runs `python -m alembic upgrade head` as its pre-deploy command, then starts Uvicorn on `0.0.0.0:$PORT` and uses `/health` for its health check. A generated 256-bit `JWT_SECRET_KEY` is provided by Render. Set `CORS_ORIGINS` to the exact deployed frontend origin when creating the Blueprint.
 
 The service's persistent disk is mounted at `/var/data`; `UPLOAD_DIR=/var/data/uploads` keeps uploaded documents across deploys. Render requires a paid web service for persistent disks and pre-deploy commands. A disk is attached to a single instance, so this local file-storage design must move to object storage before horizontal scaling.
+
+### Optional Gemini integration
+
+The backend uses Google's official `google-genai` Python SDK with the documented `gemini-3.5-flash-lite` model. The feature is disabled by default. To enable it, configure `GEMINI_API_KEY` as a backend secret, retain `GEMINI_ENABLED=false` until the account owner approves the applicable billing and data handling policy, then set `GEMINI_ENABLED=true`. Set `GEMINI_MODEL` only to a model enabled for the configured Google project. No key is needed to use the deterministic baselines. Document text and the minimum profile/opportunity context for a requested explanation are transmitted to Google's API when Gemini is enabled; do not send sensitive documents. Google documents that Free tier content may be used to improve products, while Paid tier content is not used for that purpose; review the current [Gemini API pricing and data terms](https://ai.google.dev/gemini-api/docs/pricing) before enabling. The in-memory per-user limiter resets on process restart and is per instance; use a shared limiter before scaling beyond one instance.
+
+Gemini is only used for requested summaries, career guidance, skill profile summaries, match explanations, and TeamSync explanations. It does not modify matching scores, eligibility, roadmap tasks, skill verification, or opportunity records. Provider quota and availability errors return HTTP 429/503 and are not replaced with fabricated AI responses. With Gemini disabled, supported features return clearly labeled deterministic guidance; document Q&A remains unavailable.
 
 The seed command is repeatable and adds sample skills and a clearly marked sample internship. It only creates the sample student, goal, roadmap, and project evidence when `CAREERBRIDGE_DEMO_USER_PASSWORD` is provided through the process environment; the password must be at least 16 UTF-8 bytes. No fixed demo password is embedded in the source. Seed opportunities are not real job listings.
 

@@ -7,6 +7,8 @@ from app.core.dependencies import current_student, current_user
 from app.core.security import create_access_token, hash_password, verify_password
 from app.file_security import display_filename, student_storage_path, validate_upload
 from app.integrations.ml.skill_extraction import extract_document_text, extract_skills
+from app.integrations.ai.gemini import (GeminiNotConfigured, GeminiQuotaExceeded, GeminiUserRateLimited,
+                                        GeminiUnavailable, generate_text, is_gemini_available)
 from app.database.dependencies import get_db
 from app.models.entities import (CareerGoal, Evidence, Internship, LearningDocument, MatchResult, Project, Roadmap,
                                  InternshipSkill, RoadmapTask, Skill, StudentProfile, StudentSkill, Team, TeamInvitation,
@@ -16,6 +18,20 @@ from app.schemas import (AskRequest, GoalCreate, LoginRequest, ProfileUpdate, Pr
 from app.services import analyze_match, generate_roadmap
 
 router = APIRouter()
+
+
+def _ai_text(user_id: str, purpose: str, context: str) -> str | None:
+    """Return None only for the explicit disabled/unconfigured baseline mode."""
+    try:
+        return generate_text(user_id, purpose, context)
+    except GeminiNotConfigured:
+        return None
+    except GeminiUserRateLimited as exc:
+        raise HTTPException(429, str(exc), headers={"Retry-After": "3600"}) from None
+    except GeminiQuotaExceeded as exc:
+        raise HTTPException(429, str(exc)) from None
+    except GeminiUnavailable as exc:
+        raise HTTPException(503, str(exc), headers={"Retry-After": "30"}) from None
 
 
 def _literal_contains(value: str) -> str:
@@ -178,6 +194,50 @@ def goals(student: StudentProfile = Depends(current_student), db: Session = Depe
     return [{"id": g.id, "target_role": g.target_role, "desired_skills": g.desired_skills, "status": g.status} for g in db.query(CareerGoal).filter_by(student_id=student.id).all()]
 
 
+@router.post("/career/goals/{goal_id}/guidance")
+def career_guidance(goal_id: str, student: StudentProfile = Depends(current_student), db: Session = Depends(get_db)):
+    goal = db.query(CareerGoal).filter_by(id=goal_id, student_id=student.id).first()
+    if not goal: raise HTTPException(404, "Career goal not found")
+    skills = [row[0] for row in db.query(Skill.name).join(StudentSkill, Skill.id == StudentSkill.skill_id)
+              .filter(StudentSkill.student_id == student.id).all()]
+    desired = goal.desired_skills or []
+    missing = [name for name in desired if name.casefold() not in {s.casefold() for s in skills}]
+    context = f"Target role: {goal.target_role}\nDesired skills: {desired}\nStudent's listed skills (not necessarily verified): {skills}\nIdentified gaps: {missing}"
+    answer = _ai_text(student.user_id, "Provide personalized career guidance, explain the skill gaps, and suggest practical projects and learning activities.", context)
+    if answer:
+        return {"goal_id": goal.id, "guidance": answer, "provider": "gemini", "notice": "AI-generated suggestions; skill claims are not verified."}
+    return {"goal_id": goal.id, "guidance": f"For {goal.target_role}, build evidence for: {', '.join(missing) if missing else 'review current role requirements'}. Use a small project and a documented learning activity for each gap.", "provider": "deterministic_baseline", "notice": "Gemini is not enabled; this is a rule-based suggestion."}
+
+
+@router.post("/career/roadmap/{roadmap_id}/guidance")
+def roadmap_guidance(roadmap_id: str, student: StudentProfile = Depends(current_student), db: Session = Depends(get_db)):
+    roadmap = (db.query(Roadmap).join(CareerGoal).filter(Roadmap.id == roadmap_id,
+                CareerGoal.student_id == student.id).first())
+    if not roadmap: raise HTTPException(404, "Roadmap not found")
+    goal = db.get(CareerGoal, roadmap.goal_id)
+    tasks = db.query(RoadmapTask).filter_by(roadmap_id=roadmap.id).order_by(RoadmapTask.order_index).all()
+    task_data = [{"title": task.title, "skill": task.skill_name, "status": task.status} for task in tasks]
+    context = f"Target role: {goal.target_role}\nExisting roadmap tasks: {task_data}"
+    answer = _ai_text(student.user_id, "Explain and improve the learner's existing roadmap with practical sequencing and evidence-producing activities. Do not replace its tasks or invent credentials.", context)
+    return {"roadmap_id": roadmap.id, "guidance": answer or "Complete the existing tasks in order, and save a small project or work sample as evidence for each skill.", "provider": "gemini" if answer else "deterministic_baseline", "notice": "AI guidance does not change roadmap tasks."}
+
+
+@router.post("/students/me/skills/guidance")
+def skill_profile_guidance(student: StudentProfile = Depends(current_student), db: Session = Depends(get_db)):
+    claims = db.query(StudentSkill, Skill).join(Skill, StudentSkill.skill_id == Skill.id).filter(StudentSkill.student_id == student.id).all()
+    rows = []
+    for claim, skill in claims:
+        evidence_count = db.query(Evidence).filter(Evidence.student_id == student.id, Evidence.skill_id == skill.id,
+                             Evidence.verification_status != "REJECTED").count()
+        rows.append({"skill": skill.name, "classification": claim.evidence_classification,
+                     "verification_status": claim.verification_status, "evidence_records": evidence_count})
+    context = f"Skill claims and evidence status: {rows}"
+    answer = _ai_text(student.user_id, "Summarize the skill profile, explain which claims have evidence versus self-declaration, and suggest ways to demonstrate skills without claiming verification.", context)
+    fallback = (f"Your profile lists {len(rows)} skills. " + ("Add project, assessment, or document evidence and submit it for review." if rows else "Add skills you can currently demonstrate, then attach relevant evidence."))
+    return {"summary": answer or fallback, "provider": "gemini" if answer else "deterministic_baseline",
+            "notice": "AI suggestions never verify skills; evidence review and consent remain unchanged."}
+
+
 @router.post("/career/roadmap/generate", status_code=201)
 def make_roadmap(goal_id: str, student: StudentProfile = Depends(current_student), db: Session = Depends(get_db)):
     goal = db.query(CareerGoal).filter_by(id=goal_id, student_id=student.id).first()
@@ -281,6 +341,24 @@ def matching(internship_id: str, student: StudentProfile = Depends(current_stude
     return {"id": saved.id, "internship_id": job.id, **result}
 
 
+@router.post("/matching/results/{result_id}/explain")
+def explain_match(result_id: str, student: StudentProfile = Depends(current_student), db: Session = Depends(get_db)):
+    result = db.query(MatchResult).filter_by(id=result_id, student_id=student.id).first()
+    if not result: raise HTTPException(404, "Match result not found")
+    job = db.get(Internship, result.internship_id)
+    if not job: raise HTTPException(404, "Internship not found")
+    context = (f"Opportunity: {job.title}; organization: {job.organization}; historical: {job.is_historical}.\n"
+               f"Existing deterministic result: score={result.match_percentage}%, eligibility={result.eligibility_status}, "
+               f"matched={result.matching_skills}, missing={result.missing_skills}, explanation={result.explanation}, "
+               f"actions={result.recommended_actions}. Required skills={job.required_skills or []}. "
+               "The score and eligibility are authoritative and must not be recalculated or changed.")
+    answer = _ai_text(student.user_id, "Explain the supplied internship match result, describe missing skills and eligibility requirements, and recommend preparation steps. Do not imply that a historical posting is open.", context)
+    return {"match_result_id": result.id, "guidance": answer or result.explanation + " Preparation: " + "; ".join(result.recommended_actions),
+            "provider": "gemini" if answer else "deterministic_baseline",
+            "match_percentage": result.match_percentage, "eligibility_status": result.eligibility_status,
+            "notice": "The displayed score and eligibility are deterministic system results; guidance does not alter them."}
+
+
 @router.get("/matching/results")
 def match_history(student: StudentProfile = Depends(current_student), db: Session = Depends(get_db)):
     rows = db.query(MatchResult).filter_by(student_id=student.id).order_by(MatchResult.created_at.desc()).all()
@@ -377,6 +455,31 @@ def team_recommendations(team_id: str, student: StudentProfile = Depends(current
     return suggestions
 
 
+@router.post("/teams/{team_id}/recommendations/{candidate_id}/explain")
+def explain_team_recommendation(team_id: str, candidate_id: str, student: StudentProfile = Depends(current_student), db: Session = Depends(get_db)):
+    team = db.query(Team).filter_by(id=team_id, owner_student_id=student.id).first()
+    if not team: raise HTTPException(404, "Team not found")
+    candidate = db.get(StudentProfile, candidate_id)
+    if not candidate or candidate.id == student.id or not candidate.is_discoverable:
+        raise HTTPException(404, "Recommendation not found")
+    members = {m.student_id for m in db.query(TeamMember).filter_by(team_id=team.id).all()}
+    if candidate_id in members: raise HTTPException(404, "Recommendation not found")
+    candidate_skills = [row[0] for row in db.query(Skill.name).join(StudentSkill, Skill.id == StudentSkill.skill_id)
+                        .filter(StudentSkill.student_id == candidate.id).all()]
+    team_skills = set()
+    for member_id in members:
+        team_skills.update(row[0].casefold() for row in db.query(Skill.name).join(StudentSkill, Skill.id == StudentSkill.skill_id)
+                           .filter(StudentSkill.student_id == member_id).all())
+    uncovered = [name for name in (team.required_skills or []) if name.casefold() not in team_skills]
+    complement = [name for name in candidate_skills if name.casefold() in {x.casefold() for x in uncovered}]
+    if not complement: raise HTTPException(404, "Recommendation not found")
+    context = f"Project: {team.project_description}\nTeam required skills not currently represented: {uncovered}\nOpted-in candidate complementary skills: {complement}"
+    answer = _ai_text(student.user_id, "Explain the existing compatibility recommendation and suggest a suitable project role based only on the supplied complementary skills. Do not infer personal traits or reveal identity.", context)
+    return {"candidate_id": candidate.id, "guidance": answer or "The candidate's listed skills cover: " + ", ".join(complement) + ". A suitable role would use those skills on the project deliverables.",
+            "provider": "gemini" if answer else "deterministic_baseline",
+            "notice": "Recommendation contains no email or profile contact details; TeamSync discoverability remains opt-in."}
+
+
 @router.post("/documents/upload", status_code=201)
 async def upload_document(file: UploadFile = File(...), student: StudentProfile = Depends(current_student), db: Session = Depends(get_db)):
     content = await file.read(settings.max_upload_bytes + 1)
@@ -417,14 +520,36 @@ def owned_document(document_id: str, student: StudentProfile, db: Session):
 def summarize(document_id: str, student: StudentProfile = Depends(current_student), db: Session = Depends(get_db)):
     doc = owned_document(document_id, student, db)
     if not doc.extracted_text: raise HTTPException(422, "No extractable text is available for this document")
+    answer = _ai_text(student.user_id, "Summarize the supplied document accurately and identify key concepts and study recommendations. If evidence is insufficient, state that.", doc.extracted_text)
+    if answer:
+        return {"document_id": doc.id, "summary": answer, "provider": "gemini", "notice": "AI-generated from your extracted document text, which is sent to Google Gemini for this response."}
     # Baseline excerpt is explicit and does not claim to be an AI-generated summary.
     excerpt = " ".join(doc.extracted_text.split())[:800]
-    return {"document_id": doc.id, "summary": excerpt, "provider": "deterministic_excerpt", "notice": "Baseline excerpt; connect a summarization provider for generated summaries."}
+    return {"document_id": doc.id, "summary": excerpt, "provider": "deterministic_excerpt", "notice": "Gemini is not enabled; this is a deterministic text excerpt, not an AI-generated summary."}
 
 
 @router.post("/documents/{document_id}/ask")
 def ask(document_id: str, data: AskRequest, student: StudentProfile = Depends(current_student), db: Session = Depends(get_db)):
     doc = owned_document(document_id, student, db)
     if not doc.extracted_text: raise HTTPException(422, "No extractable text is available for this document")
-    return {"document_id": doc.id, "question": data.question, "answer": "Document Q&A requires a configured retrieval or language model provider.",
-            "provider": "unconfigured", "supported": False}
+    if not is_gemini_available():
+        return {"document_id": doc.id, "question": data.question, "answer": "Document Q&A is unavailable because Gemini is not enabled on this backend.",
+                "provider": "unconfigured", "supported": False}
+    answer = _ai_text(student.user_id, "Answer the student's question using only the supplied document text. Cite a short relevant phrase or section when possible; if the text does not contain enough information, explicitly say so.",
+                      f"Question: {data.question}\nDocument text:\n{doc.extracted_text}")
+    return {"document_id": doc.id, "question": data.question, "answer": answer or "Document Q&A is not configured.",
+            "provider": "gemini" if answer else "unconfigured", "supported": bool(answer),
+            "notice": "Document text is sent to Google Gemini for this response; do not upload sensitive information."}
+
+
+@router.post("/documents/{document_id}/skills/explain")
+def explain_document_skills(document_id: str, student: StudentProfile = Depends(current_student), db: Session = Depends(get_db)):
+    doc = owned_document(document_id, student, db)
+    if not doc.extracted_text: raise HTTPException(422, "No extractable text is available for this document")
+    suggestions = extract_skills(doc.extracted_text)
+    context = f"Dictionary-based skill suggestions: {suggestions}\nExtracted document text:\n{doc.extracted_text}"
+    answer = _ai_text(student.user_id, "Explain why each listed skill was suggested based on the text. Identify uncertainty and advise the student to review before adding. Never mark a skill verified.", context)
+    return {"document_id": doc.id, "skill_suggestions": suggestions,
+            "guidance": answer or ("Possible skill terms found: " + (", ".join(suggestions) if suggestions else "none") + ". These are dictionary matches and require your review; they do not verify proficiency."),
+            "provider": "gemini" if answer else "deterministic_baseline",
+            "notice": "AI explanations never verify skills; adding one records it as self-declared. When Gemini is enabled, the extracted document text is sent to Google."}

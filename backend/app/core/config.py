@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _DEVELOPMENT_JWT_SECRET = "development-only-change-this-secret"
@@ -25,6 +25,13 @@ class Settings(BaseSettings):
     matching_evidence_weight: float = Field(default=1.0, gt=0)
     matching_claim_weight: float = Field(default=0.5, ge=0)
     cors_origins: str = "http://localhost:5173"
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_enabled: bool = False
+    gemini_timeout_seconds: float = Field(default=15, gt=0, le=60)
+    gemini_requests_per_hour: int = Field(default=10, ge=1, le=100)
+    gemini_max_input_chars: int = Field(default=16000, ge=1000, le=50000)
+    gemini_max_output_tokens: int = Field(default=600, ge=64, le=2048)
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     @field_validator("database_url", mode="before")
