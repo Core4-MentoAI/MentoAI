@@ -41,6 +41,9 @@ export function App() {
           <Route path="/privacy" element={<LegalPage mode="privacy" />} />
           <Route path="/terms" element={<LegalPage mode="terms" />} />
 
+          {/* Keep the human-readable Team Builder URL compatible with the API-backed route. */}
+          <Route path="/team-builder" element={<Navigate to="/teams" replace />} />
+
           {/* Protected Student Routes */}
           <Route
             path="/dashboard"
