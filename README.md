@@ -2,7 +2,7 @@
 
 CareerBridge AI is a student career development platform with a React frontend, FastAPI backend, and a separate collection of ML/data exploration scripts. Core API functions include account authentication, student profile and skill claims, project/evidence records, deterministic roadmap generation, opportunity filtering and explainable baseline matching, TeamSync invitations, and private document upload with text extraction/excerpts.
 
-The workspace connects those existing APIs to the main frontend routes. Matching and roadmap generation are deterministic baselines, not trained models. Uploads can surface dictionary-matched skill suggestions from extracted PDF/text; these suggestions require student review and are not evidence verification. Document Q&A is unavailable until a retrieval or language model provider is configured. Historical opportunity rows are labelled historical and are not live vacancies.
+The workspace connects those existing APIs to the main frontend routes. Matching and roadmap generation are deterministic baselines, not trained models. Uploads can surface dictionary-matched skill suggestions from extracted PDF/text; these suggestions require student review and are not evidence verification. Gemini explanations and document Q&A are optional and disabled by default. Historical opportunity rows are labelled historical and are not live vacancies.
 
 ## Local setup
 
@@ -69,18 +69,19 @@ Backend service:
 - Health check: `/health`
 - Set `ENVIRONMENT=production`.
 - The Blueprint injects Render Postgres's internal `connectionString` into `DATABASE_URL`, generates `JWT_SECRET_KEY`, and mounts persistent storage at `/var/data` for uploads.
-- Provide the exact deployed frontend origin for `CORS_ORIGINS` during Blueprint setup. Do not run seed against production unless intentionally provisioning sample rows.
+- The Blueprint sets backend `CORS_ORIGINS` to `https://core4-mentoai-mentoai.onrender.com`. Do not run seed against production unless intentionally provisioning sample rows.
+- Gemini remains disabled (`GEMINI_ENABLED=false`) and does not require an API key.
 
 Static Site:
 
 - Root directory: `frontend`
 - Build command: `npm ci && npm run build`
 - Publish directory: `dist`
-- Add build environment variable `VITE_API_BASE_URL=https://<your-backend-service>.onrender.com/api/v1`.
-- Set the frontend URL above in backend `CORS_ORIGINS`, then redeploy the backend and frontend.
+- The Blueprint sets build-time `VITE_API_BASE_URL=https://mentoai-backend-woqg.onrender.com/api/v1`.
+- React Router deep links use a Render rewrite from `/*` to `/index.html`; without this, direct loads and refreshes of `/passport`, `/career`, and similar routes show a static-host 404.
 
-The backend normalizes Render's `postgresql://` URL to the installed psycopg 3 SQLAlchemy driver and refuses SQLite in production. The PostgreSQL connection itself was not verified in this environment. Render disks are single-instance; use object storage if uploads must support scaled replicas. Do not commit `.env`, credentials, local databases, backups, caches, or uploaded files.
+The backend normalizes Render's `postgresql://` URL to the installed psycopg 3 SQLAlchemy driver and refuses SQLite in production. Render disks are single-instance; use object storage if uploads must support scaled replicas. Do not commit `.env`, credentials, local databases, backups, caches, or uploaded files.
 
 ## ML and known limitations
 
-The `ml/` directory contains research scripts and data assets; several scripts are command-line or interactive and the semantic matcher loads a SentenceTransformer model at import/startup. The backend does not import that model; its `all-MiniLM-L6-v2` dependencies are intentionally not installed in the 512 MB production service. The backend reuses the repository's lightweight dictionary skill extractor on uploaded PDF/text; this is pattern matching, not a learned NLP model. Current opportunity matching is an explainable skill-overlap baseline and career roadmaps are deterministic templates. Academic Assistant supports PDF/text extraction and excerpt display; generated summaries and document Q&A require a configured provider. TeamSync recommendations use exact skill complements and require discoverability opt-in. External live data sources are not required for local APIs and may be unavailable.
+The `ml/` directory contains research scripts and data assets; several scripts are command-line or interactive and the semantic matcher loads a SentenceTransformer model at import/startup. The backend does not import that model; its `all-MiniLM-L6-v2` dependencies are intentionally not installed in the 512 MB production service. The backend reuses the repository's lightweight dictionary skill extractor on uploaded PDF/text; this is pattern matching, not a learned NLP model. Current opportunity matching is an explainable skill-overlap baseline and career roadmaps are deterministic templates. Academic Assistant supports PDF/text extraction and deterministic excerpts, with optional Gemini summaries and document Q&A when explicitly configured. TeamSync recommendations use exact skill complements and require discoverability opt-in. External live data sources are not required for local APIs and may be unavailable.

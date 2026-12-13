@@ -14,7 +14,7 @@ import { SkillBridgeLogo } from '../components/SkillBridgeLogo';
 const FAQS = [
   {
     q: 'Is my data stored on an external server in this version?',
-    a: 'No. This frontend prototype stores preferences, sample notifications, and demo session info locally in your browser via localStorage.',
+    a: 'Yes. Account, profile, skills, evidence records, goals, matches, teams, and uploaded documents are stored by the CareerBridge backend. Theme and notification preferences remain local to this browser. This page’s contact form is a demonstration and does not send messages.',
   },
   {
     q: 'Does uploading a certificate automatically verify it?',
@@ -22,11 +22,11 @@ const FAQS = [
   },
   {
     q: 'Are internship compatibility percentages a guarantee of selection?',
-    a: 'No. Compatibility scores are illustrative indicators showing how closely your listed skills align with sample role requirements.',
+    a: 'No. Backend scores are deterministic comparisons of listed skills and evidence with stored opportunity requirements. Some listings may be historical; a score is not a selection probability.',
   },
   {
     q: 'How do Team Builder invitations protect my privacy?',
-    a: 'Project creators only see limited skill previews. Your full profile is only shared after you explicitly accept a connection request.',
+    a: 'Only students who opt in to discovery appear in recommendations. TeamSync shows a student ID and complementary skill names. An owner invitation does not add a member until that student accepts it.',
   },
 ];
 

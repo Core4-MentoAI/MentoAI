@@ -9,35 +9,35 @@ interface LegalPageProps {
 
 const PRIVACY_SECTIONS = [
   {
-    title: '1. Prototype & Local Storage Notice',
-    body: 'This version of MentoAI is a frontend user-interface demonstration. Preferences, sample notifications, and demo session data are stored locally inside your browser (localStorage) and are not transmitted to external servers.',
+    title: '1. Account & Platform Data',
+    body: 'When you sign up, profile details, skills, evidence records, goals, matches, teams, and uploaded document text are sent to the CareerBridge backend for the requested feature. Uploaded files use the backend storage configured by the service operator. Your bearer token is stored in browser localStorage or sessionStorage according to the remember-me choice.',
   },
   {
-    title: '2. Information You Manage',
-    body: 'You control what appears in your Skill Passport, Team Builder discovery preview, and notification preferences via Settings → Privacy & Visibility. Private contact details are never exposed in public profile previews.',
+    title: '2. AI Provider Data',
+    body: 'Gemini is disabled by default. If the backend operator enables it, only requested AI actions send relevant document text or limited skill, career, opportunity, or project context to Google Gemini. Avoid sending sensitive material. Provider terms and retention can depend on the Google API tier and account configuration.',
   },
   {
-    title: '3. Opt-In Team Invitations',
-    body: 'In Team Builder, project creators only view limited skill summaries until you explicitly accept a connection request. Declining keeps your profile private.',
+    title: '3. Student Privacy & Evidence',
+    body: 'TeamSync discovery is opt-in. Recommendations share a student identifier and complementary skill names, not email addresses. Uploaded evidence remains pending review and is not automatically treated as verified skill proficiency.',
   },
   {
-    title: '4. Data Export & Removal',
-    body: 'You can download your locally stored settings snapshot as JSON or clear local preferences anytime inside Settings → Data & Account Management.',
+    title: '4. Local Preferences & Limitations',
+    body: 'Theme and notification preferences are stored locally in this browser. The current backend does not provide a self-service account or uploaded-file deletion endpoint, and the in-app support form is a frontend demonstration that does not send messages.',
   },
 ];
 
 const TERMS_SECTIONS = [
   {
-    title: '1. Educational Demonstration Scope',
-    body: 'MentoAI is presented as an interactive student-growth platform prototype. All AI explanations, skill extractions, campus notices, internship listings, and compatibility scores shown here are illustrative mock data.',
+    title: '1. Connected Features & Demonstrations',
+    body: 'Authentication, profile, skills, evidence, career goals, roadmap tasks, internship search, TeamSync, and document upload use the CareerBridge API. Some landing-page illustrations, campus content, notifications, and secondary preview screens use clearly labeled sample data.',
   },
   {
     title: '2. Skill Verification Honesty',
-    body: 'Self-reported skills and uploaded files are not automatically treated as independently verified credentials. Independent verification requires confirmation from a recognized institution or issuer.',
+    body: 'Self-reported skills and uploaded files are not automatically treated as independently verified credentials. Uploaded evidence can remain pending review; AI output never verifies a skill.',
   },
   {
     title: '3. Internship & Career Guidance',
-    body: 'Compatibility scores and career roadmaps are educational guides only and do not guarantee internship selection, employment, or salary outcomes.',
+    body: 'Career roadmaps and compatibility calculations are deterministic educational guides, not trained predictions. Internship records can be historical and may not represent open vacancies. Scores do not guarantee internship selection, employment, or salary outcomes.',
   },
   {
     title: '4. Respectful Student Collaboration',

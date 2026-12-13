@@ -145,8 +145,9 @@ export const HeroSection: React.FC = () => {
                   <h3 className="font-display text-lg font-bold text-[#0A0A0A] dark:text-white">
                     Full Stack Developer Track
                   </h3>
+                  <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Illustrative preview · sample values</p>
                   <p className="text-xs text-slate-600 dark:text-slate-400">
-                    6 verified skills · 2 internships matched · 1 hackathon team active
+                    Sample skill and opportunity counts · not a real student record
                   </p>
                 </div>
               </div>
@@ -187,7 +188,7 @@ export const HeroSection: React.FC = () => {
                   </span>
                 </div>
                 <span className="shrink-0 rounded-full bg-[#FF4D8D] px-2.5 py-0.5 text-[11px] font-bold text-white">
-                  91% Fit
+                  Sample fit
                 </span>
               </div>
             </div>
@@ -204,7 +205,7 @@ export const HeroSection: React.FC = () => {
                   Skill Passport Verified
                 </p>
                 <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                  React, Python &amp; FastAPI
+                  Example skills · not independently verified
                 </p>
               </div>
             </motion.div>

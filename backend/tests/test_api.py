@@ -100,6 +100,38 @@ def test_registration_profile_and_self_declared_skill():
     app.dependency_overrides.clear()
 
 
+def test_dashboard_counts_follow_saved_student_activity_without_seed_data():
+    with setup_client() as client:
+        registration = client.post("/api/v1/auth/register", json={
+            "email": "dashboard-counts@example.edu", "password": "safe-password-123", "full_name": "New Student"
+        })
+        headers = {"Authorization": f"Bearer {registration.json()['access_token']}"}
+        assert client.get("/api/v1/students/me/dashboard", headers=headers).json() == {
+            "skills_count": 0, "evidence_count": 0, "active_goals": 0, "recent_matches": 0,
+        }
+        assert client.post("/api/v1/students/me/skills", headers=headers,
+                           json={"name": "Python"}).status_code == 201
+        evidence = client.post("/api/v1/evidence/upload", headers=headers,
+                               files={"file": ("python-notes.txt", b"Python loops and functions", "text/plain")})
+        assert evidence.status_code == 201
+        goal = client.post("/api/v1/career/goals", headers=headers,
+                           json={"target_role": "Developer", "desired_skills": ["Python"]})
+        assert goal.status_code == 201
+        assert client.post("/api/v1/career/roadmap/generate", headers=headers,
+                           params={"goal_id": goal.json()["id"]}).status_code == 201
+        with TestingSession() as db:
+            job = Internship(title="Test opportunity", organization="Test", description="Test record",
+                             required_skills=["Python"], is_demo=True)
+            db.add(job)
+            db.commit()
+            job_id = job.id
+        assert client.post(f"/api/v1/matching/analyze/{job_id}", headers=headers).status_code == 200
+        assert client.get("/api/v1/students/me/dashboard", headers=headers).json() == {
+            "skills_count": 1, "evidence_count": 1, "active_goals": 1, "recent_matches": 1,
+        }
+    app.dependency_overrides.clear()
+
+
 def test_duplicate_registration_and_invalid_login():
     with setup_client() as client:
         payload = {"email": "student@example.edu", "password": "safe-password-123", "full_name": "Demo Student"}
