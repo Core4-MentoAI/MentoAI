@@ -17,12 +17,12 @@ Copy-Item .env.example .env
 # Set a unique local JWT secret in .env; keep .env untracked.
 python -m alembic upgrade head
 python -m app.seed
-python -m uvicorn app.main:app --host 127.0.0.1 --port 8001
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8010
 ```
 
 The seed script does not use a committed demo password. To create its optional demo student, set `CAREERBRIDGE_DEMO_USER_PASSWORD` as a process environment variable before running it; it must be at least 16 bytes. Otherwise seeding adds only sample skills and a clearly marked sample opportunity.
 
-Backend health/docs: `http://127.0.0.1:8001/health` and `/docs`.
+Backend health/docs: `http://127.0.0.1:8010/health` and `/docs`.
 
 ### Frontend (second terminal)
 
@@ -30,7 +30,7 @@ Backend health/docs: `http://127.0.0.1:8001/health` and `/docs`.
 cd frontend
 npm ci
 Copy-Item .env.example .env
-# For local development set VITE_API_BASE_URL=http://127.0.0.1:8001/api/v1 in frontend/.env
+# For local development set VITE_API_BASE_URL=http://127.0.0.1:8010/api/v1 in frontend/.env
 npm run dev -- --host 127.0.0.1 --port 5173
 ```
 
@@ -47,7 +47,7 @@ python -m pytest -q
 python scripts/verify_runtime.py
 ```
 
-The runtime verification migrates a temporary SQLite database and checks health, Swagger, and OpenAPI over HTTP. It uses port 8001 by default; set `CAREERBRIDGE_RUNTIME_PORT` to select another free local port.
+The runtime verification migrates a temporary SQLite database and checks health, Swagger, OpenAPI, and local CORS over HTTP. It uses port 8010 by default; set `CAREERBRIDGE_RUNTIME_PORT` to select another free local port.
 
 Frontend production build, from `frontend`:
 

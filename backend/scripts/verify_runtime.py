@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def main() -> int:
-    port = int(os.getenv("CAREERBRIDGE_RUNTIME_PORT", "8001"))
+    port = int(os.getenv("CAREERBRIDGE_RUNTIME_PORT", "8010"))
     with socket.socket() as sock:
         try:
             sock.bind(("127.0.0.1", port))

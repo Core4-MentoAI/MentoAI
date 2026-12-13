@@ -65,10 +65,10 @@ The seed command is repeatable and adds sample skills and a clearly marked sampl
 Exact local startup command, after migration and seed:
 
 ```powershell
-python -m uvicorn app.main:app --host 127.0.0.1 --port 8001
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8010
 ```
 
-Health: `http://127.0.0.1:8001/health`; Swagger UI: `http://127.0.0.1:8001/docs`; OpenAPI JSON: `http://127.0.0.1:8001/openapi.json`.
+Health: `http://127.0.0.1:8010/health`; Swagger UI: `http://127.0.0.1:8010/docs`; OpenAPI JSON: `http://127.0.0.1:8010/openapi.json`.
 
 To perform an isolated live HTTP check (starts Uvicorn in a subprocess, migrates a temporary SQLite database, and requests all three endpoints with proxy environment variables disabled):
 
