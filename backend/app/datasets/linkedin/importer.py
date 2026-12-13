@@ -79,12 +79,13 @@ def _insert_ignore(connection, table, rows: list[dict], conflict_columns) -> int
     raise ValueError(f"Unsupported import database dialect: {dialect}")
 
 
-def _validate_cleaned_csv(path: Path) -> tuple[dict[str, str], int, int]:
-    """Validate the full input before making writes and collect its small skill vocabulary."""
+def _validate_cleaned_csv(path: Path, opportunity_types: set[str] | None = None) -> tuple[dict[str, str], int, int, int]:
+    """Validate selected records before writes and collect their small skill vocabulary."""
     skill_names: dict[str, str] = {}
     seen_source_ids: set[str] = set()
     input_rows = 0
     duplicate_rows = 0
+    filtered_rows = 0
     with path.open("r", encoding="utf-8", newline="") as file:
         reader = csv.DictReader(file)
         if reader.fieldnames != CLEAN_FIELDS:
@@ -98,6 +99,10 @@ def _validate_cleaned_csv(path: Path) -> tuple[dict[str, str], int, int]:
                 duplicate_rows += 1
                 continue
             seen_source_ids.add(source_id)
+            row_type = (row.get("opportunity_type") or "OTHER").strip().upper()
+            if opportunity_types and row_type not in opportunity_types:
+                filtered_rows += 1
+                continue
             if not (row.get("title") or "").strip() or not (row.get("organization") or "").strip() or not row.get("description"):
                 continue
             for name in _json_list(row.get("required_skills_json")):
@@ -108,7 +113,7 @@ def _validate_cleaned_csv(path: Path) -> tuple[dict[str, str], int, int]:
                 _integer(row.get(name)) if name in {"company_employee_count", "company_follower_count"} else _number(row.get(name))
             for name in OPTIONAL_DATES:
                 _date(row.get(name))
-    return skill_names, input_rows, duplicate_rows
+    return skill_names, input_rows, duplicate_rows, filtered_rows
 
 
 def _opportunity_values(row: dict, skill_id_by_name: dict[str, str]) -> tuple[dict, list[str]] | None:
@@ -142,7 +147,8 @@ def _opportunity_values(row: dict, skill_id_by_name: dict[str, str]) -> tuple[di
     return values, required_skills
 
 
-def import_cleaned_dataset(cleaned_csv: str | Path, batch_size: int = 500, database_engine=engine) -> dict:
+def import_cleaned_dataset(cleaned_csv: str | Path, batch_size: int = 500, database_engine=engine,
+                           opportunity_types: set[str] | None = None) -> dict:
     """Import resumable batches; each database batch commits independently.
 
     Input is fully validated before any writes. A process interruption can therefore
@@ -151,9 +157,15 @@ def import_cleaned_dataset(cleaned_csv: str | Path, batch_size: int = 500, datab
     """
     if batch_size < 1 or batch_size > 1000:
         raise ValueError("batch_size must be between 1 and 1000")
+    if opportunity_types is not None:
+        opportunity_types = {value.strip().upper() for value in opportunity_types}
+        allowed_types = {"INTERNSHIP", "FULL_TIME", "PART_TIME", "CONTRACT", "OTHER"}
+        if not opportunity_types or not opportunity_types <= allowed_types:
+            raise ValueError("opportunity_types must contain one or more supported opportunity categories")
     path = Path(cleaned_csv)
-    skill_names, cleaned_rows, duplicate_count = _validate_cleaned_csv(path)
-    stats: Counter = Counter(cleaned_rows=cleaned_rows, skipped_duplicate_cleaned_id=duplicate_count)
+    skill_names, cleaned_rows, duplicate_count, filtered_rows = _validate_cleaned_csv(path, opportunity_types)
+    stats: Counter = Counter(cleaned_rows=cleaned_rows, skipped_duplicate_cleaned_id=duplicate_count,
+                             skipped_unselected_type=filtered_rows)
     internship_table = Internship.__table__
     link_table = InternshipSkill.__table__
     skill_table = Skill.__table__
@@ -271,6 +283,9 @@ def import_cleaned_dataset(cleaned_csv: str | Path, batch_size: int = 500, datab
                 stats["skill_links_added"] += added_links
 
         for row in reader:
+            row_type = (row.get("opportunity_type") or "OTHER").strip().upper()
+            if opportunity_types and row_type not in opportunity_types:
+                continue
             batch.append(row)
             if len(batch) >= batch_size:
                 import_batch(batch)

@@ -33,6 +33,8 @@ Edit `.env` before running the API. `JWT_SECRET_KEY` must be replaced with a lon
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `DATABASE_URL` | `sqlite:///./careerbridge.db` | SQLAlchemy URL. PostgreSQL uses `postgresql+psycopg://user:password@host:5432/database`. |
+| `NEON_DATABASE_URL` | unset | Optional Neon runtime URL; takes precedence over `DATABASE_URL` when non-empty. Store only as a secret. Prefer Neon's pooled `-pooler` URL with `sslmode=require`. |
+| `MIGRATION_DATABASE_URL` | unset | Optional direct PostgreSQL URL for Alembic. Use the direct non-pooler Neon endpoint with SSL when runtime uses the pooled URL. |
 | `ENVIRONMENT` | `development` | One of `development`, `dev`, `local`, `test`, `staging`, `stage`, `production`, or `prod`; staging/production modes enable secret validation. |
 | `JWT_SECRET_KEY` | development placeholder | Signing secret. Staging/production requires a non-default secret of at least 32 UTF-8 bytes and 12 distinct characters. |
 | `JWT_ALGORITHM` | `HS256` | JWT signing algorithm. |
@@ -63,7 +65,7 @@ python -m alembic upgrade head
 python -m app.seed
 ```
 
-For PostgreSQL, set `DATABASE_URL` to a `postgresql://...` or `postgresql+psycopg://...` URL. The configuration normalizes PostgreSQL URLs to psycopg 3, which is installed by `requirements.txt`; production refuses SQLite. The SQLAlchemy driver construction and PostgreSQL-dialect migration SQL can be checked locally, but a live PostgreSQL connection and migration were not verified in this checkout because localhost:5432 refused the connection. Keep passwords in environment variables rather than URLs or project files.
+For PostgreSQL, set `DATABASE_URL` to a `postgresql://...` or `postgresql+psycopg://...` URL. `NEON_DATABASE_URL` can override it for runtime; `MIGRATION_DATABASE_URL` can select a direct Neon endpoint for Alembic. URLs normalize to psycopg 3. Neon hosts get TLS (`sslmode=require`) if no SSL mode is provided. PostgreSQL pools are bounded to three connections with no overflow, pre-ping, a four-minute recycle interval, and a ten-second connect timeout. Production refuses SQLite. Keep URLs only in secret environment variables.
 
 ## Render production setup
 

@@ -58,7 +58,7 @@ npm run build
 
 ## Render deployment
 
-The repository includes [`render.yaml`](render.yaml), which defines the PostgreSQL database and FastAPI service. Apply it from Render’s New Blueprint flow. This provisions paid compute and a persistent disk for document uploads; review the plan and storage charges in Render before approving the Blueprint.
+The repository includes [`render.yaml`](render.yaml), which retains the existing Render PostgreSQL database reference and adds unsynchronized secret slots for optional Neon runtime and migration URLs. This Blueprint does not prove which database the deployed service currently uses. Do not change the active database until the Neon project and source-data recovery target are confirmed.
 
 Backend service:
 
@@ -68,7 +68,7 @@ Backend service:
 - Start command: `python -m uvicorn app.main:app --host 0.0.0.0 --port $PORT`
 - Health check: `/health`
 - Set `ENVIRONMENT=production`.
-- The Blueprint injects Render Postgres's internal `connectionString` into `DATABASE_URL`, generates `JWT_SECRET_KEY`, and mounts persistent storage at `/var/data` for uploads.
+- The Blueprint keeps Render Postgres's internal `connectionString` in `DATABASE_URL` as a fallback, generates `JWT_SECRET_KEY`, and mounts storage at `/var/data` for uploads. Set `NEON_DATABASE_URL` to the Neon pooled URL and `MIGRATION_DATABASE_URL` to the direct Neon URL in Render's backend environment to switch; never put these values in Git. Leave the existing `JWT_SECRET_KEY` unchanged.
 - The Blueprint sets backend `CORS_ORIGINS` to `https://core4-mentoai-mentoai.onrender.com`. Do not run seed against production unless intentionally provisioning sample rows.
 - Gemini remains disabled (`GEMINI_ENABLED=false`) and does not require an API key.
 
@@ -80,42 +80,53 @@ Static Site:
 - The Blueprint sets build-time `VITE_API_BASE_URL=https://mentoai-backend-woqg.onrender.com/api/v1`.
 - React Router deep links use a Render rewrite from `/*` to `/index.html`; without this, direct loads and refreshes of `/passport`, `/career`, and similar routes show a static-host 404.
 
-The backend normalizes Render's `postgresql://` URL to the installed psycopg 3 SQLAlchemy driver and refuses SQLite in production. Render disks are single-instance; use object storage if uploads must support scaled replicas. Do not commit `.env`, credentials, local databases, backups, caches, or uploaded files.
+The backend normalizes PostgreSQL URLs to psycopg 3, enforces TLS for Neon, bounds connection pools, and refuses SQLite in production. Neon's current Free plan provides 1 GB per project and suspends compute after five idle minutes; it persists database storage across backend redeployments within its plan limits, but is not always-on. Render's free Postgres expires after 30 days. Review [Neon Free plan limits](https://neon.com/docs/introduction/plans) and [Render free-service limitations](https://render.com/docs/free). Do not commit `.env`, credentials, local databases, backups, caches, or uploaded files.
 
 ### Importing the LinkedIn historical opportunities dataset
 
-The importer writes historical rows into the database selected by `DATABASE_URL`. A report in `backend/data/reports/linkedin_import_stats.json` records a prior **local** run (122,125 postings, including 955 classified as internships); it is not evidence that those rows exist in Render PostgreSQL. Historical postings are marked `is_historical=true` and must not be represented as open vacancies. The source archive and cleaned CSV are intentionally not committed. This checkout does not include either file, and `backend/careerbridge.db` is a local database file, not Render's database.
+The cleaned CSV is available outside the Git checkout at `C:\Users\as939\OneDrive\Documents\ChatGPT\CareerBridge AI\backend\data\processed\linkedin_opportunities.csv` (122,125 rows; 955 exact-work-type internships; about 665 MB). The local SQLite source is about 885 MB, is not Render's database, and is not committed. Historical rows are marked `is_historical=true` and must never be represented as open vacancies. Neon's Free plan has 1 GB storage, so measure target usage first and import internships only unless a verified size check leaves adequate headroom.
 
-1. Obtain the original LinkedIn dataset ZIP/extracted directory from its approved local source. Generate the cleaned CSV offline so preprocessing does not consume memory on the 512 MB web service:
+1. The cleaned CSV is already available locally. If regenerating it, preprocess offline so the 512 MB web service does not load the 665 MB source:
 
    ```powershell
    cd backend
    python -c "from app.datasets.linkedin.preprocess import preprocess_dataset; import json; print(json.dumps(preprocess_dataset(r'C:\path\to\linkedin_dataset.zip', r'C:\path\to\linkedin_opportunities.csv'), indent=2))"
    ```
 
-2. In Render, copy the database's **External Database URL** (or use the internal URL from a Render Shell). Do not place it in project files or command history. In a PowerShell session, read it into a temporary environment variable and run the import-only mode against the cleaned CSV:
+2. First create or select the Neon project/branch and confirm its database name and storage. In Neon SQL Editor, check `SELECT pg_database_size(current_database());`. A fresh target must be empty before recovering local records. If it already contains user data, stop and reconcile instead of running the copy script. In Render's backend environment set `NEON_DATABASE_URL` to the Neon pooled URL and `MIGRATION_DATABASE_URL` to the direct (non-pooler) URL. Keep `DATABASE_URL` and `JWT_SECRET_KEY` unchanged until Neon migration and login verification succeed. After saving environment variables, manually deploy/restart the backend.
+
+For a one-time local migration/import, use the same two secret URLs at a PowerShell prompt. The following reads both without echoing them and clears the process variables afterward:
 
    ```powershell
    cd backend
-   $secureUrl = Read-Host 'Paste the Render PostgreSQL External Database URL' -AsSecureString
-   $urlPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureUrl)
+   $securePooledUrl = Read-Host 'Paste the Neon pooled database URL' -AsSecureString
+   $pooledPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePooledUrl)
+   $secureDirectUrl = Read-Host 'Paste the Neon direct database URL' -AsSecureString
+   $directPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureDirectUrl)
    try {
      $env:ENVIRONMENT = 'development'
-     $env:DATABASE_URL = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($urlPointer)
-     python scripts/import_linkedin_dataset.py --cleaned-input 'C:\path\to\linkedin_opportunities.csv' --batch-size 500 --stats-output "$env:TEMP\linkedin-production-import.json"
+     $env:NEON_DATABASE_URL = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pooledPointer)
+     $env:MIGRATION_DATABASE_URL = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($directPointer)
+     python -m alembic upgrade head
+     if ($LASTEXITCODE -ne 0) { throw 'Neon migrations failed; no data copy/import was attempted.' }
+     python scripts/migrate_sqlite_data_to_postgres.py --source 'C:\Users\as939\OneDrive\Documents\ChatGPT\CareerBridge AI\backend\careerbridge.db' --expected-database '<confirmed-neon-database-name>' --confirm-empty-target
+     if ($LASTEXITCODE -ne 0) { throw 'Data recovery was stopped or failed; no dataset import was attempted.' }
+     python scripts/import_linkedin_dataset.py --cleaned-input 'C:\Users\as939\OneDrive\Documents\ChatGPT\CareerBridge AI\backend\data\processed\linkedin_opportunities.csv' --work-type INTERNSHIP --batch-size 100 --stats-output "$env:TEMP\neon-internship-import.json"
      if ($LASTEXITCODE -ne 0) { throw 'Dataset import failed; see the command error output.' }
    } finally {
-     Remove-Item Env:DATABASE_URL -ErrorAction SilentlyContinue
+     Remove-Item Env:NEON_DATABASE_URL -ErrorAction SilentlyContinue
+     Remove-Item Env:MIGRATION_DATABASE_URL -ErrorAction SilentlyContinue
      Remove-Item Env:ENVIRONMENT -ErrorAction SilentlyContinue
-     [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($urlPointer)
+     [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pooledPointer)
+     [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($directPointer)
    }
    ```
 
-   This uses the production PostgreSQL target but keeps SQLite/dev defaults out of the import; `ENVIRONMENT=development` is only to avoid requiring the web service's JWT secret in this one-off local CLI process. Confirm the external URL points to the intended Render database before running. The import command does not run migrations, seed users, or delete rows. Existing curated opportunities and all student-owned tables are preserved. Each batch is a transaction and the unique `(source_dataset, source_job_id)` key makes reruns safe after interruption.
+   This writes only historical internship rows, not entry-level/full-time roles. `ENVIRONMENT=development` here is limited to the one-off CLI process; it does not change Render settings. The importer is additive, batched, and idempotent, and does not run migrations, seed users, or delete rows.
 
-3. Verify the resulting report has a nonzero `database_import.imported` on the first run, and `0` imported with matching `skipped_already_imported` on a repeat. Then query the public API, for example `GET /api/v1/internships?work_type=INTERNSHIP&limit=2&offset=0`. The response must include `is_historical: true` for imported rows. The API's historical flag is not an application-status assertion; there is no current listing feed in this integration.
+3. The data-copy command intentionally aborts if any application table in Neon already has rows. It copies accounts, related student records, curated opportunities, and historical opportunities referenced by saved application/match rows. The accessible SQLite database contains one user and associated profile/skill/project/evidence/roadmap data; it cannot prove that every account from live Render is present. The separate CSV importer adds historical postings in batches and is idempotent. Verify the report has a nonzero `database_import.imported` on the first run, and `0` imported with matching `skipped_already_imported` on a repeat. Then query `GET /api/v1/internships?work_type=INTERNSHIP&limit=2&offset=0`; imported rows must include `is_historical: true`. This historical flag is not an assertion that a listing is currently open.
 
-If direct external database access is unavailable, do not substitute the SQLite database or local import report. Stage the cleaned CSV on the backend's persistent disk at `/var/data/import/linkedin_opportunities.csv` through your approved operator transfer method, then run this in the Render Shell for the backend service (its existing production environment supplies the internal PostgreSQL URL and JWT configuration):
+Do not substitute a Render Free web-service shell for local database access; Render Free web services have no SSH shell or persistent disk. If external Neon access is unavailable, wait until an approved operator transfer method is available.
 
 ```bash
 python scripts/import_linkedin_dataset.py \

@@ -20,6 +20,12 @@ services:
         fromDatabase:
           name: careerbridge-postgres
           property: connectionString
+      # Set Neon values manually after confirming the project/branch and recovery plan.
+      # Keep DATABASE_URL as the existing Render fallback until Neon is verified.
+      - key: NEON_DATABASE_URL
+        sync: false
+      - key: MIGRATION_DATABASE_URL
+        sync: false
       - key: JWT_SECRET_KEY
         generateValue: true
       - key: CORS_ORIGINS

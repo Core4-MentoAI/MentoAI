@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from app.database.session import engine as app_engine
-from app.models.entities import Internship, Skill, StudentProfile, StudentSkill, User
+from app.models.entities import Internship, InternshipSkill, Skill, StudentProfile, StudentSkill, User
 from tests.test_api import Base, TestingSession, engine
 from app.core.config import Settings
 from pydantic import ValidationError
@@ -107,6 +107,139 @@ def test_postgresql_sqlalchemy_url_uses_installed_psycopg_driver():
     assert engine.dialect.name == "postgresql"
     assert engine.dialect.driver == "psycopg"
     engine.dispose()
+
+
+def test_neon_settings_prefer_secret_urls_and_keep_postgres_production_safe():
+    strong_secret = "aB3dE5fG7hJ9kL2mN4pQ6rS8tU0vW1xY"
+    settings = Settings(
+        environment="production",
+        jwt_secret_key=strong_secret,
+        database_url="postgresql://render-user:render-placeholder@render.example.test/careerbridge",
+        neon_database_url="postgres://neon-user:neon-placeholder@ep-example-pooler.us-east-1.aws.neon.tech/careerbridge?sslmode=require",
+        migration_database_url="postgresql://neon-user:neon-placeholder@ep-example.us-east-1.aws.neon.tech/careerbridge?sslmode=require",
+    )
+    assert settings.resolved_database_url.startswith("postgresql+psycopg://")
+    assert "-pooler." in settings.resolved_database_url
+    assert "sslmode=require" in settings.resolved_database_url
+    assert "-pooler." not in settings.resolved_migration_database_url
+    assert "neon-placeholder" not in repr(settings.neon_database_url)
+
+
+def test_neon_engine_uses_tls_bounded_pool_and_reconnect_checks():
+    from sqlalchemy.engine import make_url
+    from app.database.session import _engine_configuration
+
+    raw = "postgresql+psycopg://user:placeholder@ep-example.us-east-1.aws.neon.tech/careerbridge"
+    normalized, options = _engine_configuration(raw)
+    parsed = make_url(normalized)
+    assert parsed.query["sslmode"] == "require"
+    assert options["pool_pre_ping"] is True
+    assert options["pool_size"] == 3
+    assert options["max_overflow"] == 0
+    assert options["pool_recycle"] == 240
+    assert options["connect_args"]["connect_timeout"] == 10
+
+
+def test_production_neon_url_can_override_sqlite_fallback():
+    production = Settings(
+        environment="production",
+        jwt_secret_key="aB3dE5fG7hJ9kL2mN4pQ6rS8tU0vW1xY",
+        database_url="sqlite:///./stale-local.db",
+        neon_database_url="postgresql://user:placeholder@ep-example.neon.tech/careerbridge?sslmode=require",
+    )
+    assert production.resolved_database_url.startswith("postgresql+psycopg://")
+
+
+def test_empty_optional_neon_urls_fall_back_to_existing_database_url():
+    settings = Settings(database_url="sqlite:///./local.db", neon_database_url="", migration_database_url="")
+    assert settings.resolved_database_url == "sqlite:///./local.db"
+    assert settings.resolved_migration_database_url == "sqlite:///./local.db"
+
+
+def test_legacy_sqlite_copy_preserves_accounts_and_only_needed_historical_jobs(tmp_path):
+    from app.models.entities import Evidence, MatchResult
+    from scripts.migrate_sqlite_data_to_postgres import copy_recoverable_data
+
+    source_path = tmp_path / "legacy.db"
+    source_engine = create_engine(f"sqlite:///{source_path.as_posix()}")
+    Base.metadata.create_all(source_engine)
+    with source_engine.begin() as connection:
+        connection.execute(text("CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL)"))
+        connection.execute(text("INSERT INTO alembic_version(version_num) VALUES ('test-head')"))
+    sessions = sessionmaker(bind=source_engine, autoflush=False, expire_on_commit=False)
+    with sessions() as db:
+        user = User(email="recoverable@example.edu", full_name="Recoverable", password_hash="existing-hash")
+        db.add(user); db.flush()
+        profile = StudentProfile(user_id=user.id)
+        skill = Skill(name="Transfer skill")
+        db.add_all([profile, skill]); db.flush()
+        jobs = [
+            Internship(title="Historical internship", organization="A", description="Internship",
+                       source_dataset="linkedin_job_postings_2024", source_job_id="intern-1",
+                       opportunity_type="INTERNSHIP", is_historical=True, required_skills=["Transfer skill"]),
+            Internship(title="Referenced full time", organization="B", description="Needed by a saved match",
+                       source_dataset="linkedin_job_postings_2024", source_job_id="full-1",
+                       opportunity_type="FULL_TIME", is_historical=True),
+            Internship(title="Unreferenced full time", organization="C", description="Can be reimported later",
+                       source_dataset="linkedin_job_postings_2024", source_job_id="full-2",
+                       opportunity_type="FULL_TIME", is_historical=True),
+            Internship(title="Curated demo", organization="D", description="Keep curated record",
+                       is_demo=True, opportunity_type="INTERNSHIP", is_historical=False),
+        ]
+        db.add_all(jobs); db.flush()
+        db.add(StudentSkill(student_id=profile.id, skill_id=skill.id))
+        db.add(Evidence(student_id=profile.id, skill_id=skill.id, evidence_type="PROJECT_BACKED",
+                        verification_status="PENDING", provenance="test"))
+        db.add(InternshipSkill(internship_id=jobs[0].id, skill_id=skill.id))
+        db.add(MatchResult(student_id=profile.id, internship_id=jobs[1].id, match_percentage=25,
+                           eligibility_status="ELIGIBLE", matching_skills=[], missing_skills=[],
+                           evidence_supported_skills=[], unverified_skills=[], explanation="existing",
+                           recommended_actions=[]))
+        db.commit()
+        profile_id = profile.id
+
+    target_engine = create_engine("sqlite://")
+    Base.metadata.create_all(target_engine)
+    with target_engine.begin() as connection:
+        connection.execute(text("CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL)"))
+        connection.execute(text("INSERT INTO alembic_version(version_num) VALUES ('test-head')"))
+    stats = copy_recoverable_data(source_path, target_engine, expected_revision="test-head")
+    with sessionmaker(bind=target_engine)() as db:
+        assert db.query(User).filter_by(email="recoverable@example.edu").one().password_hash == "existing-hash"
+        assert db.query(StudentProfile).filter_by(id=profile_id).count() == 1
+        assert db.query(Internship).count() == 2
+        assert db.query(Internship).filter_by(source_job_id="full-2").count() == 0
+        assert db.query(StudentSkill).count() == 1
+        assert db.query(Evidence).count() == 1
+        assert db.query(MatchResult).count() == 1
+        assert db.query(InternshipSkill).count() == 0
+    assert stats["skipped:internships"] == 2
+    assert stats["copied_referenced_historical_opportunities"] == 1
+    source_engine.dispose(); target_engine.dispose()
+
+
+def test_legacy_sqlite_copy_refuses_a_nonempty_destination_without_overwriting(tmp_path):
+    from scripts.migrate_sqlite_data_to_postgres import copy_recoverable_data
+
+    source_path = tmp_path / "legacy.db"
+    source_engine = create_engine(f"sqlite:///{source_path.as_posix()}")
+    Base.metadata.create_all(source_engine)
+    with source_engine.begin() as connection:
+        connection.execute(text("CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL)"))
+        connection.execute(text("INSERT INTO alembic_version(version_num) VALUES ('test-head')"))
+    target_engine = create_engine("sqlite://")
+    Base.metadata.create_all(target_engine)
+    with target_engine.begin() as connection:
+        connection.execute(text("CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL)"))
+        connection.execute(text("INSERT INTO alembic_version(version_num) VALUES ('test-head')"))
+    target_sessions = sessionmaker(bind=target_engine, autoflush=False, expire_on_commit=False)
+    with target_sessions() as db:
+        db.add(User(id="existing", email="target@example.edu", full_name="Existing", password_hash="hash"))
+        db.commit()
+    with pytest.raises(RuntimeError, match="is not empty"):
+        copy_recoverable_data(source_path, target_engine, expected_revision="test-head")
+    assert target_engine.connect().execute(text("SELECT COUNT(*) FROM users")).scalar_one() == 1
+    source_engine.dispose(); target_engine.dispose()
 
 
 def test_application_import_refuses_default_production_jwt_secret():

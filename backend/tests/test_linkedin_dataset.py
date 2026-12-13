@@ -167,6 +167,40 @@ def test_import_rolls_back_all_batches_on_bad_cleaned_record(tmp_path):
     test_engine.dispose()
 
 
+def test_import_can_select_historical_internships_only_idempotently(tmp_path):
+    source = tmp_path / "linkedin.zip"
+    _fixture_dataset(source)
+    cleaned = tmp_path / "clean.csv"
+    preprocess_dataset(source, cleaned)
+    test_engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    @event.listens_for(test_engine, "connect")
+    def _foreign_keys(connection, _record):
+        connection.execute("PRAGMA foreign_keys=ON")
+    Base.metadata.create_all(test_engine)
+
+    first = import_cleaned_dataset(cleaned, database_engine=test_engine, batch_size=1,
+                                   opportunity_types={"INTERNSHIP"})
+    second = import_cleaned_dataset(cleaned, database_engine=test_engine, batch_size=1,
+                                    opportunity_types={"INTERNSHIP"})
+    assert first["imported"] == 1
+    assert first["skipped_unselected_type"] == 2
+    assert first["category:INTERNSHIP"] == 1
+    assert second["imported"] == 0
+    assert second["skipped_already_imported"] == 1
+    with Session(test_engine) as db:
+        imported = db.query(Internship).filter_by(source_dataset="linkedin_job_postings_2024").all()
+        assert len(imported) == 1
+        assert imported[0].opportunity_type == "INTERNSHIP"
+        assert imported[0].is_historical is True
+        assert db.query(Internship).filter_by(source_job_id="2").count() == 0
+    test_engine.dispose()
+
+
+def test_import_rejects_unknown_opportunity_type_filter(tmp_path):
+    with pytest.raises(ValueError, match="supported opportunity categories"):
+        import_cleaned_dataset(tmp_path / "does-not-need-to-exist.csv", opportunity_types={"FAKE"})
+
+
 def test_internship_filters_skill_metadata_and_pagination_headers():
     with setup_client() as client:
         with TestingSession() as db:

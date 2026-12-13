@@ -14,6 +14,8 @@ def main() -> None:
     source.add_argument("--cleaned-input", help="Previously preprocessed CLEAN_FIELDS CSV; skips preprocessing")
     parser.add_argument("--cleaned-output", default="data/processed/linkedin_opportunities.csv")
     parser.add_argument("--batch-size", type=int, default=500)
+    parser.add_argument("--work-type", action="append", choices=["INTERNSHIP", "FULL_TIME", "PART_TIME", "CONTRACT", "OTHER"],
+                        help="Import only these standardized categories. Repeat to select multiple categories; omit to import all.")
     parser.add_argument("--stats-output", default="data/reports/linkedin_import_stats.json")
     args = parser.parse_args()
     if args.source:
@@ -24,7 +26,8 @@ def main() -> None:
         if not cleaned_path.is_file():
             parser.error(f"cleaned input does not exist: {cleaned_path}")
         cleaning = {"preprocessed_input": str(cleaned_path), "preprocessing_skipped": True}
-    imported = import_cleaned_dataset(cleaned_path, batch_size=args.batch_size)
+    imported = import_cleaned_dataset(cleaned_path, batch_size=args.batch_size,
+                                      opportunity_types=set(args.work_type) if args.work_type else None)
     stats_path = Path(args.stats_output)
     stats_path.parent.mkdir(parents=True, exist_ok=True)
     previous = json.loads(stats_path.read_text(encoding="utf-8")) if stats_path.exists() else {}
