@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def main() -> int:
     port = int(os.getenv("CAREERBRIDGE_RUNTIME_PORT", "8010"))
+    cors_origin = os.getenv("CAREERBRIDGE_RUNTIME_CORS_ORIGIN", "http://localhost:5173")
     with socket.socket() as sock:
         try:
             sock.bind(("127.0.0.1", port))
@@ -44,13 +45,13 @@ def main() -> int:
                         docs = client.get(base + "/docs")
                         schema = client.get(base + "/openapi.json")
                         preflight = client.options(base + "/api/v1/auth/register", headers={
-                            "Origin": "http://localhost:5173",
+                            "Origin": cors_origin,
                             "Access-Control-Request-Method": "POST",
                             "Access-Control-Request-Headers": "authorization,content-type",
                         })
                     if (health.status_code == 200 and docs.status_code == 200 and schema.status_code == 200
                             and preflight.status_code == 200
-                            and preflight.headers.get("access-control-allow-origin") == "http://localhost:5173"):
+                            and preflight.headers.get("access-control-allow-origin") == cors_origin):
                         paths = schema.json().get("paths", {})
                         print(f"health: {health.status_code} {health.json()}")
                         print(f"swagger: {docs.status_code} {docs.url}")

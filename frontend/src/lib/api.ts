@@ -1,6 +1,11 @@
 import { clearAuthToken, getAuthToken } from './authToken';
 
-const DEFAULT_API_BASE_URL = 'http://127.0.0.1:8000/api/v1';
+const localDevelopmentApiBaseUrl = import.meta.env.DEV ? 'http://127.0.0.1:8000/api/v1' : undefined;
+const configuredApiBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim() || localDevelopmentApiBaseUrl;
+
+if (!configuredApiBaseUrl) {
+  throw new Error('VITE_API_BASE_URL must be configured for production builds.');
+}
 
 function normalizeBaseUrl(value: string): string {
   let url: URL;
@@ -21,9 +26,7 @@ function normalizeBaseUrl(value: string): string {
   return url.toString().replace(/\/$/, '');
 }
 
-export const API_BASE_URL = normalizeBaseUrl(
-  import.meta.env.VITE_API_BASE_URL?.trim() || DEFAULT_API_BASE_URL
-);
+export const API_BASE_URL = normalizeBaseUrl(configuredApiBaseUrl);
 
 function getBackendRootUrl(baseUrl: string): string {
   const root = new URL(baseUrl);
