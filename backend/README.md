@@ -1,0 +1,128 @@
+# CareerBridge AI Backend
+
+FastAPI backend foundation for student career development. It provides authentication, student profiles, skill claims and evidence records, projects, goals and roadmaps, demo internships, explainable baseline matching, TeamSync foundations, and private document storage. It does not include trained ML models or external AI services.
+
+## Architecture
+
+- `app/api.py`: versioned REST routes and HTTP validation.
+- `app/models/entities.py`: SQLAlchemy 2.x domain tables and relationships.
+- `app/schemas.py`: Pydantic request validation.
+- `app/services.py`: deterministic roadmap and matching logic.
+- `app/integrations/ai`: typed provider contracts and simple deterministic provider implementations.
+- `app/file_security.py`: upload type, size, content, filename, and path checks.
+- `app/database`: SQLAlchemy engine/session. SQLite connections enforce foreign keys.
+- `alembic/`: schema migrations. App startup checks database connectivity; it does not create or migrate tables implicitly.
+
+Users have one student profile. Profiles own skill claims, projects, evidence, goals, documents, team memberships, and matching history. Evidence has its own provenance, type, and review status. A document upload creates `DOCUMENT_BACKED` evidence in `PENDING` status; it does not verify proficiency. A project can associate `PROJECT_BACKED` evidence with skills. Match scoring defaults to 1.0 credit for skills associated with non-rejected evidence and 0.5 for self-declared claims without evidence. Mandatory eligibility conditions are evaluated separately and can yield `NOT_ELIGIBLE` or `INSUFFICIENT_INFORMATION` regardless of match score.
+
+## Requirements and setup
+
+Python 3.11 or newer is required. From this `backend` directory in PowerShell:
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+Copy-Item .env.example .env
+```
+
+Edit `.env` before running the API. `JWT_SECRET_KEY` must be replaced with a long random value outside local development.
+
+### Environment variables
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `DATABASE_URL` | `sqlite:///./careerbridge.db` | SQLAlchemy URL. PostgreSQL uses `postgresql+psycopg://user:password@host:5432/database`. |
+| `ENVIRONMENT` | `development` | One of `development`, `dev`, `local`, `test`, `staging`, `stage`, `production`, or `prod`; staging/production modes enable secret validation. |
+| `JWT_SECRET_KEY` | development placeholder | Signing secret. Staging/production requires a non-default secret of at least 32 UTF-8 bytes and 12 distinct characters. |
+| `JWT_ALGORITHM` | `HS256` | JWT signing algorithm. |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | `60` | Access token lifetime. |
+| `UPLOAD_DIR` | `./uploads` | Private local upload storage root. |
+| `MAX_UPLOAD_BYTES` | `10485760` | Maximum upload size (10 MiB). |
+| `MATCHING_EVIDENCE_WEIGHT` | `1.0` | Score credit for a non-rejected evidence record. |
+| `MATCHING_CLAIM_WEIGHT` | `0.5` | Score credit for a self-declared claim without evidence. |
+| `CORS_ORIGINS` | `http://localhost:5173` | Comma-separated allowed frontend origins. |
+| `APP_NAME` | `CareerBridge AI API` | FastAPI title. |
+| `API_PREFIX` | `/api/v1` | REST API version prefix. |
+
+Settings are read from process environment and `.env`. Do not commit `.env` or production credentials.
+
+## Database, migrations, and seed
+
+The local SQLite database requires no server. Apply schema changes before starting the app:
+
+```powershell
+python -m alembic upgrade head
+python -m app.seed
+```
+
+For PostgreSQL, provision an accessible PostgreSQL database, set `DATABASE_URL` to a `postgresql+psycopg://...` URL, then run the same Alembic command. The SQLAlchemy/psycopg configuration is present; a live PostgreSQL connection and migration were not verified in this final checkout because localhost:5432 refused the connection. Keep passwords in environment variables rather than URLs or project files.
+
+The seed command is repeatable and adds sample skills and a clearly marked sample internship. It only creates the sample student, goal, roadmap, and project evidence when `CAREERBRIDGE_DEMO_USER_PASSWORD` is provided through the process environment; the password must be at least 16 UTF-8 bytes. No fixed demo password is embedded in the source. Seed opportunities are not real job listings.
+
+## Start and verify the API
+
+Exact local startup command, after migration and seed:
+
+```powershell
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8001
+```
+
+Health: `http://127.0.0.1:8001/health`; Swagger UI: `http://127.0.0.1:8001/docs`; OpenAPI JSON: `http://127.0.0.1:8001/openapi.json`.
+
+To perform an isolated live HTTP check (starts Uvicorn in a subprocess, migrates a temporary SQLite database, and requests all three endpoints with proxy environment variables disabled):
+
+```powershell
+python scripts/verify_runtime.py
+```
+
+## LinkedIn historical dataset pipeline
+
+This pipeline accepts the supplied ZIP archive or an extracted directory with the inspected 11-file layout. It reads the raw source without editing or copying it. The cleaned export is written separately to `data/processed/linkedin_opportunities.csv`; raw and processed folders are ignored by Git. The reproducible report is in `data/reports/linkedin_dataset_profile.md` and its JSON companion. Import statistics, including the first successful import and latest repeat run, are written to `data/reports/linkedin_import_stats.json`.
+
+From this `backend` directory, profile the source and then import it:
+
+```powershell
+python scripts/profile_linkedin_dataset.py --source "C:\path\to\linkedin-job-postings.zip"
+python -m alembic upgrade head
+python scripts/import_linkedin_dataset.py --source "C:\path\to\linkedin-job-postings.zip"
+python scripts/verify_linkedin_api.py
+```
+
+The importer preprocesses to the separate processed CSV, then inserts in transaction-safe batches (default 1,000 rows) into the configured database. Re-running it is idempotent by dataset source and original job ID; existing curated rows are not updated. `--cleaned-output`, `--batch-size`, and `--stats-output` can be supplied to the import script. A dataset directory can be used instead of a ZIP.
+
+Each imported row keeps `source_dataset=linkedin_job_postings_2024`, the original `source_job_id`, source work type and experience label, and `is_historical=true`. Standardized opportunity types are `INTERNSHIP`, `FULL_TIME`, `PART_TIME`, `CONTRACT`, and `OTHER`. Internship classification uses only the dataset's exact `work_type=INTERNSHIP`; an “intern” title or entry-level label never changes the category. Raw work-type values such as temporary or volunteer remain in `source_work_type` while their category is `OTHER`.
+
+For the inspected snapshot, 123,849 postings were present, 122,125 passed the existing opportunity model's required company/description fields and were imported, and 1,724 were excluded for missing company information after the company join or missing descriptions. Of the 983 rows marked as internships by exact work type, 955 were importable. They and all other imported categories are marked historical. The snapshot spans 2023–2024 and does not indicate live vacancies or Indian internship availability. Missing salary, company, application URL, skill, and industry values remain missing; mapped company/job enrichment is included where the source relationships support it.
+
+`GET /api/v1/internships` still returns a JSON array for existing frontend compatibility. It supports `q` (title substring), `work_type`, `location`, repeated `skills` (all requested skills), `experience_level`, `limit` (default 50, max 100), and `offset`. Pagination metadata is in `X-Total-Count`, `X-Limit`, `X-Offset`, and `X-Has-More`; CORS exposes these headers to the configured frontend origin. Each result includes `is_historical`, `source_dataset`, and `source_job_id` so clients can label historical records. For example:
+
+```text
+GET /api/v1/internships?q=analyst&work_type=INTERNSHIP&location=New%20York&experience_level=ENTRY_LEVEL&skills=Python&limit=25&offset=0
+```
+
+## API groups
+
+TeamSync discovery defaults off for every student. Setting `is_discoverable` through `PUT /students/me` opts in. Recommendations return only a candidate student ID and skill overlap, not email or profile fields. `POST /teams/{id}/members` creates a pending invitation; the invitee can review it at `GET /teams/invitations` and accept it at `POST /teams/invitations/{id}/accept`. Invitation notifications are not sent.
+
+Routes are under `/api/v1`. Authentication: `POST /auth/register`, `POST /auth/login`, `GET /auth/me`. Student: `GET|PUT /students/me`, `GET /students/me/dashboard`. Skills/evidence: `GET /skills`, `GET|POST /students/me/skills`, `GET|POST /students/me/projects`, `POST /evidence/upload`, `GET /students/me/evidence`, `GET /evidence/{id}`. Career: `POST|GET /career/goals`, `POST /career/roadmap/generate?goal_id={uuid}`, `GET /career/roadmap`, `PUT /career/roadmap/tasks/{id}`. Opportunities: `GET /internships`, `GET /internships/{id}`, `POST /matching/analyze/{id}`, `GET /matching/results`. Teams: `POST /teams`, `GET /teams/recommendations?team_id={uuid}`, `POST /teams/{id}/members`. Documents: `POST /documents/upload`, `GET /documents`, `POST /documents/{id}/summarize`, `POST /documents/{id}/ask`.
+
+Registration and login return a bearer token. Protected routes scope profile, evidence, roadmap, document, team, and match operations to the authenticated student. Upload endpoints accept multipart data. Evidence accepts PDF, PNG, JPEG, and UTF-8 TXT with matching extension and content checks. Academic documents accept valid PDF or UTF-8 TXT.
+
+## Tests
+
+```powershell
+python -m pytest -q
+```
+
+To run the API tests against a dedicated PostgreSQL test database, set `DATABASE_URL` and `CAREERBRIDGE_TEST_DATABASE_URL` to that database and provide the password through `PGPASSWORD`. The API test fixture drops and recreates its schema, so never point `CAREERBRIDGE_TEST_DATABASE_URL` at a database containing data you need to preserve. The default test configuration remains in-memory SQLite.
+
+The suite covers auth success/failure and token validity, protected routes, profile ownership, document privacy, upload type/size/content/path handling, skill/evidence classification, roadmap generation/task ownership, weighted matching, mandatory eligibility, team membership constraints, CSV profiling and cleaning, source joins, dataset import/idempotency, historical category filtering, pagination, SQLite foreign keys/indexes/unique constraints, and a clean Alembic migration.
+
+## Known limitations
+
+- Matching and roadmap generation are deterministic baselines, not ML. Weights are simple and configurable.
+- Document summary is a text excerpt, not generated summarization. Document Q&A explicitly returns that no provider is configured.
+- Resume skill extraction, assessments, applications, and verification review workflows are not implemented as API flows.
+- PNG/JPEG validation checks signatures and basic file endings; no malware scan or full image decoder is installed. No external object storage, rate limiting, email verification, password reset, or full-text search is configured.
+- The API stores extracted document text in the database and uploads on local disk. Deployments need private durable storage, retention controls, and operational backup policies.

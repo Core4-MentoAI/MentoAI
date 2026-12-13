@@ -1,0 +1,51 @@
+{
+  "preprocessing": {
+    "blank_mapping:mappings/industries.csv": 34,
+    "category:CONTRACT": 11955,
+    "category:FULL_TIME": 97547,
+    "category:INTERNSHIP": 955,
+    "category:OTHER": 2180,
+    "category:PART_TIME": 9488,
+    "cleaned_postings": 122125,
+    "duplicate_employee_count_time": 122,
+    "input_postings": 123849,
+    "missing_description_in_source": 7,
+    "missing_organization_after_company_join": 1718,
+    "postings_with_company_record": 122125,
+    "postings_with_industry": 121933,
+    "postings_with_salary": 35562,
+    "postings_with_skills": 120585,
+    "rejected_missing_company": 1718,
+    "rejected_missing_description": 6,
+    "unmapped_job_industry_ids": 100,
+    "output_path": "data/processed/linkedin_opportunities.csv"
+  },
+  "database_import": {
+    "batch_size": 1000,
+    "cleaned_rows": 122125,
+    "curated_skill_links_added": 0,
+    "existing_source_rows_before_import": 122125,
+    "imported": 0,
+    "skill_links_added": 0,
+    "skipped_already_imported": 122125,
+    "source_dataset": "linkedin_job_postings_2024",
+    "unique_cleaned_source_ids": 122125
+  },
+  "first_database_import": {
+    "batch_size": 1000,
+    "category:CONTRACT": 11955,
+    "category:FULL_TIME": 97547,
+    "category:INTERNSHIP": 955,
+    "category:OTHER": 2180,
+    "category:PART_TIME": 9488,
+    "cleaned_rows": 122125,
+    "curated_skill_links_added": 3,
+    "existing_source_rows_before_import": 0,
+    "imported": 122125,
+    "skill_catalog_added": 35,
+    "skill_links_added": 203157,
+    "skipped_already_imported": 0,
+    "source_dataset": "linkedin_job_postings_2024",
+    "unique_cleaned_source_ids": 122125
+  }
+}

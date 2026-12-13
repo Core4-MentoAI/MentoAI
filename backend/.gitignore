@@ -1,0 +1,10 @@
+.env
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+careerbridge.db
+uploads/**
+!uploads/.gitkeep
+/data/raw/
+/data/processed/

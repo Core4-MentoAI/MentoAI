@@ -46,6 +46,7 @@ import {
   YAxis,
 } from 'recharts';
 import { useAuth } from '../context/AuthContext';
+import { BackendWorkspace } from '../components/BackendWorkspace';
 import { SkillBridgeLogo } from '../components/SkillBridgeLogo';
 import { LogoutConfirmModal } from '../components/auth/LogoutConfirmModal';
 import { SkillPassportPage } from './SkillPassportPage';
@@ -567,7 +568,9 @@ export const DashboardShellPage: React.FC<DashboardShellPageProps> = ({ sectionT
 
         {/* Main Workspace Body */}
         <main className="flex-1 px-4 py-6 sm:px-8 sm:py-8 max-w-[1400px] w-full mx-auto space-y-10">
-          {location.pathname === '/passport' ? (
+          {['/dashboard', '/passport', '/internships', '/teams', '/career', '/companion'].includes(location.pathname) ? (
+            <BackendWorkspace />
+          ) : location.pathname === '/passport' ? (
             <SkillPassportPage />
           ) : location.pathname === '/internships' ? (
             <InternshipMatchingPage />

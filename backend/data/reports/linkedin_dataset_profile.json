@@ -1,0 +1,466 @@
+{
+  "source_name": "archive (3).zip",
+  "files": {
+    "postings.csv": {
+      "rows": 123849,
+      "columns": [
+        "job_id",
+        "company_name",
+        "title",
+        "description",
+        "max_salary",
+        "pay_period",
+        "location",
+        "company_id",
+        "views",
+        "med_salary",
+        "min_salary",
+        "formatted_work_type",
+        "applies",
+        "original_listed_time",
+        "remote_allowed",
+        "job_posting_url",
+        "application_url",
+        "application_type",
+        "expiry",
+        "closed_time",
+        "formatted_experience_level",
+        "skills_desc",
+        "listed_time",
+        "posting_domain",
+        "sponsored",
+        "work_type",
+        "currency",
+        "compensation_type",
+        "normalized_salary",
+        "zip_code",
+        "fips"
+      ],
+      "field_types": {
+        "job_id": "integer-like",
+        "company_name": "integer-like, text-like",
+        "title": "integer-like, text-like",
+        "description": "text-like",
+        "max_salary": "decimal-like, integer-like",
+        "pay_period": "text-like",
+        "location": "text-like",
+        "company_id": "integer-like",
+        "views": "integer-like",
+        "med_salary": "decimal-like, integer-like",
+        "min_salary": "decimal-like, integer-like",
+        "formatted_work_type": "text-like",
+        "applies": "integer-like",
+        "original_listed_time": "integer-like",
+        "remote_allowed": "integer-like",
+        "job_posting_url": "text-like",
+        "application_url": "text-like",
+        "application_type": "text-like",
+        "expiry": "integer-like",
+        "closed_time": "integer-like",
+        "formatted_experience_level": "text-like",
+        "skills_desc": "text-like",
+        "listed_time": "integer-like",
+        "posting_domain": "text-like",
+        "sponsored": "integer-like",
+        "work_type": "text-like",
+        "currency": "text-like",
+        "compensation_type": "text-like",
+        "normalized_salary": "decimal-like, integer-like",
+        "zip_code": "integer-like",
+        "fips": "integer-like"
+      },
+      "missing": {
+        "company_name": 1719,
+        "description": 7,
+        "max_salary": 94056,
+        "pay_period": 87776,
+        "company_id": 1717,
+        "views": 1689,
+        "med_salary": 117569,
+        "min_salary": 94056,
+        "applies": 100529,
+        "remote_allowed": 108603,
+        "application_url": 36665,
+        "closed_time": 122776,
+        "formatted_experience_level": 29409,
+        "skills_desc": 121410,
+        "posting_domain": 39968,
+        "currency": 87776,
+        "compensation_type": 87776,
+        "normalized_salary": 87776,
+        "zip_code": 20872,
+        "fips": 27415
+      },
+      "duplicate_composite_keys": 0,
+      "missing_key_rows": 0,
+      "unique_key_count": 123849,
+      "key_columns": [
+        "job_id"
+      ]
+    },
+    "companies/companies.csv": {
+      "rows": 24473,
+      "columns": [
+        "company_id",
+        "name",
+        "description",
+        "company_size",
+        "state",
+        "country",
+        "city",
+        "zip_code",
+        "address",
+        "url"
+      ],
+      "field_types": {
+        "company_id": "integer-like",
+        "name": "integer-like, text-like",
+        "description": "integer-like, text-like",
+        "company_size": "integer-like",
+        "state": "integer-like, text-like",
+        "country": "integer-like, text-like",
+        "city": "integer-like, text-like",
+        "zip_code": "integer-like, text-like",
+        "address": "integer-like, text-like",
+        "url": "text-like"
+      },
+      "missing": {
+        "name": 1,
+        "description": 297,
+        "company_size": 2774,
+        "state": 22,
+        "city": 1,
+        "zip_code": 29,
+        "address": 22
+      },
+      "duplicate_composite_keys": 0,
+      "missing_key_rows": 0,
+      "unique_key_count": 24473,
+      "key_columns": [
+        "company_id"
+      ]
+    },
+    "companies/company_industries.csv": {
+      "rows": 24375,
+      "columns": [
+        "company_id",
+        "industry"
+      ],
+      "field_types": {
+        "company_id": "integer-like",
+        "industry": "text-like"
+      },
+      "missing": {},
+      "duplicate_composite_keys": 0,
+      "missing_key_rows": 0,
+      "unique_key_count": 24375,
+      "key_columns": [
+        "company_id",
+        "industry"
+      ]
+    },
+    "companies/company_specialities.csv": {
+      "rows": 169387,
+      "columns": [
+        "company_id",
+        "speciality"
+      ],
+      "field_types": {
+        "company_id": "integer-like",
+        "speciality": "integer-like, text-like"
+      },
+      "missing": {},
+      "duplicate_composite_keys": 173,
+      "missing_key_rows": 0,
+      "unique_key_count": 169214,
+      "key_columns": [
+        "company_id",
+        "speciality"
+      ]
+    },
+    "companies/employee_counts.csv": {
+      "rows": 35787,
+      "columns": [
+        "company_id",
+        "employee_count",
+        "follower_count",
+        "time_recorded"
+      ],
+      "field_types": {
+        "company_id": "integer-like",
+        "employee_count": "integer-like",
+        "follower_count": "integer-like",
+        "time_recorded": "integer-like"
+      },
+      "missing": {},
+      "duplicate_composite_keys": 122,
+      "missing_key_rows": 0,
+      "unique_key_count": 35665,
+      "key_columns": [
+        "company_id",
+        "time_recorded"
+      ]
+    },
+    "jobs/benefits.csv": {
+      "rows": 67943,
+      "columns": [
+        "job_id",
+        "inferred",
+        "type"
+      ],
+      "field_types": {
+        "job_id": "integer-like",
+        "inferred": "integer-like",
+        "type": "text-like"
+      },
+      "missing": {},
+      "duplicate_composite_keys": 0,
+      "missing_key_rows": 0,
+      "unique_key_count": 67943,
+      "key_columns": [
+        "job_id",
+        "type"
+      ]
+    },
+    "jobs/job_industries.csv": {
+      "rows": 164808,
+      "columns": [
+        "job_id",
+        "industry_id"
+      ],
+      "field_types": {
+        "job_id": "integer-like",
+        "industry_id": "integer-like"
+      },
+      "missing": {},
+      "duplicate_composite_keys": 0,
+      "missing_key_rows": 0,
+      "unique_key_count": 164808,
+      "key_columns": [
+        "job_id",
+        "industry_id"
+      ]
+    },
+    "jobs/job_skills.csv": {
+      "rows": 213768,
+      "columns": [
+        "job_id",
+        "skill_abr"
+      ],
+      "field_types": {
+        "job_id": "integer-like",
+        "skill_abr": "text-like"
+      },
+      "missing": {},
+      "duplicate_composite_keys": 0,
+      "missing_key_rows": 0,
+      "unique_key_count": 213768,
+      "key_columns": [
+        "job_id",
+        "skill_abr"
+      ]
+    },
+    "jobs/salaries.csv": {
+      "rows": 40785,
+      "columns": [
+        "salary_id",
+        "job_id",
+        "max_salary",
+        "med_salary",
+        "min_salary",
+        "pay_period",
+        "currency",
+        "compensation_type"
+      ],
+      "field_types": {
+        "salary_id": "integer-like",
+        "job_id": "integer-like",
+        "max_salary": "decimal-like, integer-like",
+        "med_salary": "decimal-like, integer-like",
+        "min_salary": "decimal-like, integer-like",
+        "pay_period": "text-like",
+        "currency": "text-like",
+        "compensation_type": "text-like"
+      },
+      "missing": {
+        "max_salary": 6838,
+        "med_salary": 33947,
+        "min_salary": 6838
+      },
+      "duplicate_composite_keys": 0,
+      "missing_key_rows": 0,
+      "unique_key_count": 40785,
+      "key_columns": [
+        "salary_id"
+      ]
+    },
+    "mappings/industries.csv": {
+      "rows": 422,
+      "columns": [
+        "industry_id",
+        "industry_name"
+      ],
+      "field_types": {
+        "industry_id": "integer-like",
+        "industry_name": "text-like"
+      },
+      "missing": {
+        "industry_name": 34
+      },
+      "duplicate_composite_keys": 0,
+      "missing_key_rows": 0,
+      "unique_key_count": 422,
+      "key_columns": [
+        "industry_id"
+      ]
+    },
+    "mappings/skills.csv": {
+      "rows": 35,
+      "columns": [
+        "skill_abr",
+        "skill_name"
+      ],
+      "field_types": {
+        "skill_abr": "text-like",
+        "skill_name": "text-like"
+      },
+      "missing": {},
+      "duplicate_composite_keys": 0,
+      "missing_key_rows": 0,
+      "unique_key_count": 35,
+      "key_columns": [
+        "skill_abr"
+      ]
+    }
+  },
+  "duplicate_keys": {},
+  "relationships": {
+    "postings.csv.company_id->companies/companies.csv.company_id": {
+      "rows": 123849,
+      "missing_reference": 1717,
+      "unmatched_reference": 1
+    },
+    "companies/company_industries.csv.company_id->companies/companies.csv.company_id": {
+      "rows": 24375,
+      "missing_reference": 0,
+      "unmatched_reference": 0
+    },
+    "companies/company_specialities.csv.company_id->companies/companies.csv.company_id": {
+      "rows": 169387,
+      "missing_reference": 0,
+      "unmatched_reference": 0
+    },
+    "companies/employee_counts.csv.company_id->companies/companies.csv.company_id": {
+      "rows": 35787,
+      "missing_reference": 0,
+      "unmatched_reference": 0
+    },
+    "jobs/benefits.csv.job_id->postings.csv.job_id": {
+      "rows": 67943,
+      "missing_reference": 0,
+      "unmatched_reference": 2550
+    },
+    "jobs/job_industries.csv.job_id->postings.csv.job_id": {
+      "rows": 164808,
+      "missing_reference": 0,
+      "unmatched_reference": 5845
+    },
+    "jobs/job_industries.csv.industry_id->mappings/industries.csv.industry_id": {
+      "rows": 164808,
+      "missing_reference": 0,
+      "unmatched_reference": 0
+    },
+    "jobs/job_skills.csv.job_id->postings.csv.job_id": {
+      "rows": 213768,
+      "missing_reference": 0,
+      "unmatched_reference": 7990
+    },
+    "jobs/job_skills.csv.skill_abr->mappings/skills.csv.skill_abr": {
+      "rows": 213768,
+      "missing_reference": 0,
+      "unmatched_reference": 0
+    },
+    "jobs/salaries.csv.job_id->postings.csv.job_id": {
+      "rows": 40785,
+      "missing_reference": 0,
+      "unmatched_reference": 4712
+    }
+  },
+  "dates": {
+    "original_listed_time": {
+      "minimum_utc": "2023-12-05T21:08:53+00:00",
+      "maximum_utc": "2024-04-20T00:26:43+00:00",
+      "valid_count": 123849
+    },
+    "listed_time": {
+      "minimum_utc": "2024-03-24T21:50:14+00:00",
+      "maximum_utc": "2024-04-20T00:26:56+00:00",
+      "valid_count": 123849
+    },
+    "expiry": {
+      "minimum_utc": "2024-04-12T06:30:48+00:00",
+      "maximum_utc": "2024-10-17T00:26:36+00:00",
+      "valid_count": 123849
+    },
+    "closed_time": {
+      "minimum_utc": "2024-04-05T19:38:52+00:00",
+      "maximum_utc": "2024-04-19T21:28:27+00:00",
+      "valid_count": 1073
+    },
+    "invalid_values": {}
+  },
+  "internships": {
+    "exact_work_type_count": 983,
+    "work_type_counts": {
+      "FULL_TIME": 98814,
+      "INTERNSHIP": 983,
+      "CONTRACT": 12117,
+      "PART_TIME": 9696,
+      "TEMPORARY": 1190,
+      "VOLUNTEER": 562,
+      "OTHER": 487
+    },
+    "experience_level_counts": {
+      "<NULL>": 29409,
+      "Entry level": 36708,
+      "Mid-Senior level": 41489,
+      "Associate": 9826,
+      "Director": 3746,
+      "Internship": 1449,
+      "Executive": 1222
+    },
+    "title_mentions_intern": 1876,
+    "title_mentions_but_not_internship_work_type": 1049,
+    "missing_fields": {
+      "application_url": 315,
+      "salary_all_fields": 736,
+      "company_name": 28,
+      "company_id": 28
+    },
+    "with_salary_table_record": 247
+  },
+  "invalid_postings": {
+    "application_url": 36665,
+    "company_name": 1719,
+    "company_id": 1717,
+    "invalid_application_url": 51,
+    "description": 7,
+    "invalid_listing_key_or_title": 0
+  },
+  "archive_bytes": 166472808,
+  "archive_members": 11,
+  "csv_files": [
+    "companies/companies.csv",
+    "companies/company_industries.csv",
+    "companies/company_specialities.csv",
+    "companies/employee_counts.csv",
+    "jobs/benefits.csv",
+    "jobs/job_industries.csv",
+    "jobs/job_skills.csv",
+    "jobs/salaries.csv",
+    "mappings/industries.csv",
+    "mappings/skills.csv",
+    "postings.csv"
+  ],
+  "uncompressed_bytes": 556502912
+}
