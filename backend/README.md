@@ -56,7 +56,13 @@ python -m alembic upgrade head
 python -m app.seed
 ```
 
-For PostgreSQL, provision an accessible PostgreSQL database, set `DATABASE_URL` to a `postgresql+psycopg://...` URL, then run the same Alembic command. The SQLAlchemy/psycopg configuration is present; a live PostgreSQL connection and migration were not verified in this final checkout because localhost:5432 refused the connection. Keep passwords in environment variables rather than URLs or project files.
+For PostgreSQL, set `DATABASE_URL` to a `postgresql://...` or `postgresql+psycopg://...` URL. The configuration normalizes PostgreSQL URLs to psycopg 3, which is installed by `requirements.txt`; production refuses SQLite. The SQLAlchemy driver construction and PostgreSQL-dialect migration SQL can be checked locally, but a live PostgreSQL connection and migration were not verified in this checkout because localhost:5432 refused the connection. Keep passwords in environment variables rather than URLs or project files.
+
+## Render production setup
+
+The repository root `render.yaml` defines a paid FastAPI web service rooted at this directory and a PostgreSQL 16 database. Render injects the database's internal connection string into `DATABASE_URL`. The service runs `python -m alembic upgrade head` as its pre-deploy command, then starts Uvicorn on `0.0.0.0:$PORT` and uses `/health` for its health check. A generated 256-bit `JWT_SECRET_KEY` is provided by Render. Set `CORS_ORIGINS` to the exact deployed frontend origin when creating the Blueprint.
+
+The service's persistent disk is mounted at `/var/data`; `UPLOAD_DIR=/var/data/uploads` keeps uploaded documents across deploys. Render requires a paid web service for persistent disks and pre-deploy commands. A disk is attached to a single instance, so this local file-storage design must move to object storage before horizontal scaling.
 
 The seed command is repeatable and adds sample skills and a clearly marked sample internship. It only creates the sample student, goal, roadmap, and project evidence when `CAREERBRIDGE_DEMO_USER_PASSWORD` is provided through the process environment; the password must be at least 16 UTF-8 bytes. No fixed demo password is embedded in the source. Seed opportunities are not real job listings.
 

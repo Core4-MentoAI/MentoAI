@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _DEVELOPMENT_JWT_SECRET = "development-only-change-this-secret"
@@ -27,6 +27,17 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:5173"
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def normalize_postgres_driver(cls, value):
+        """Render supplies PostgreSQL URLs without SQLAlchemy's psycopg driver suffix."""
+        if isinstance(value, str):
+            if value.startswith("postgres://"):
+                return "postgresql+psycopg://" + value.removeprefix("postgres://")
+            if value.startswith("postgresql://"):
+                return "postgresql+psycopg://" + value.removeprefix("postgresql://")
+        return value
+
     @model_validator(mode="after")
     def evidence_weight_must_exceed_claim_weight(self):
         if self.matching_claim_weight >= self.matching_evidence_weight:
@@ -38,6 +49,8 @@ class Settings(BaseSettings):
             secret = self.jwt_secret_key
             if secret in _INSECURE_JWT_SECRETS or len(secret.encode("utf-8")) < 32 or len(set(secret)) < 12:
                 raise ValueError("Production requires a non-default JWT_SECRET_KEY with at least 32 bytes and 12 distinct characters")
+        if self.environment in {"production", "prod"} and self.database_url.startswith("sqlite"):
+            raise ValueError("Production requires a PostgreSQL DATABASE_URL; SQLite is for local development and tests")
         return self
 
     @property

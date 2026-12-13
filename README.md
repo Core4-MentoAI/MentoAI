@@ -58,16 +58,18 @@ npm run build
 
 ## Render deployment
 
-Deploy the `backend` directory as a Render Python web service and `frontend` as a Render Static Site. A real public backend URL must be created in Render before the frontend can use it; this repo cannot verify or supply that hosted URL.
+The repository includes [`render.yaml`](render.yaml), which defines the PostgreSQL database and FastAPI service. Apply it from Render’s New Blueprint flow. This provisions paid compute and a persistent disk for document uploads; review the plan and storage charges in Render before approving the Blueprint.
 
 Backend service:
 
 - Root directory: `backend`
 - Build command: `pip install -r requirements.txt`
+- Pre-deploy command: `python -m alembic upgrade head`
 - Start command: `python -m uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+- Health check: `/health`
 - Set `ENVIRONMENT=production`.
-- Set `DATABASE_URL` to a managed PostgreSQL URL, `JWT_SECRET_KEY` to a unique random value at least 32 bytes long, `CORS_ORIGINS` to the exact deployed frontend origin (for example `https://your-site.onrender.com`), and `UPLOAD_DIR` to a persistent disk mount if uploaded files must survive deploys.
-- Run `python -m alembic upgrade head` as a pre-deploy migration command or one-time release command before starting the service. Do not run seed against production unless intentionally provisioning demo rows.
+- The Blueprint injects Render Postgres's internal `connectionString` into `DATABASE_URL`, generates `JWT_SECRET_KEY`, and mounts persistent storage at `/var/data` for uploads.
+- Provide the exact deployed frontend origin for `CORS_ORIGINS` during Blueprint setup. Do not run seed against production unless intentionally provisioning sample rows.
 
 Static Site:
 
@@ -77,7 +79,7 @@ Static Site:
 - Add build environment variable `VITE_API_BASE_URL=https://<your-backend-service>.onrender.com/api/v1`.
 - Set the frontend URL above in backend `CORS_ORIGINS`, then redeploy the backend and frontend.
 
-PostgreSQL works through SQLAlchemy/psycopg configuration, but the deployment owner must verify the actual provisioned Render database, migrations, and live endpoints. Local upload storage is not durable unless mounted to persistent storage. Do not commit `.env`, credentials, local databases, backups, caches, or uploaded files.
+The backend normalizes Render's `postgresql://` URL to the installed psycopg 3 SQLAlchemy driver and refuses SQLite in production. The PostgreSQL connection itself was not verified in this environment. Render disks are single-instance; use object storage if uploads must support scaled replicas. Do not commit `.env`, credentials, local databases, backups, caches, or uploaded files.
 
 ## ML and known limitations
 

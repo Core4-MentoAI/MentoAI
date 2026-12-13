@@ -90,8 +90,23 @@ def test_production_settings_reject_default_and_weak_jwt_secrets():
     with pytest.raises(ValidationError):
         Settings(environment="prodution")
 
-    production = Settings(environment="production", jwt_secret_key="aB3dE5fG7hJ9kL2mN4pQ6rS8tU0vW1xY")
+    strong_secret = "aB3dE5fG7hJ9kL2mN4pQ6rS8tU0vW1xY"
+    with pytest.raises(ValidationError, match="Production requires a PostgreSQL DATABASE_URL"):
+        Settings(environment="production", jwt_secret_key=strong_secret, database_url="sqlite:///./careerbridge.db")
+    production = Settings(environment="production", jwt_secret_key=strong_secret,
+                          database_url="postgres://deploy:placeholder@postgres.internal:5432/careerbridge")
     assert production.environment == "production"
+    assert production.database_url == "postgresql+psycopg://deploy:placeholder@postgres.internal:5432/careerbridge"
+
+
+def test_postgresql_sqlalchemy_url_uses_installed_psycopg_driver():
+    from sqlalchemy import create_engine
+
+    settings = Settings(database_url="postgresql://user:password@db.internal:5432/careerbridge")
+    engine = create_engine(settings.database_url)
+    assert engine.dialect.name == "postgresql"
+    assert engine.dialect.driver == "psycopg"
+    engine.dispose()
 
 
 def test_application_import_refuses_default_production_jwt_secret():
