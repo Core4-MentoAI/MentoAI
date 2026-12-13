@@ -9,6 +9,7 @@ from app.file_security import display_filename, student_storage_path, validate_u
 from app.integrations.ml.skill_extraction import extract_document_text, extract_skills
 from app.integrations.ai.gemini import (GeminiNotConfigured, GeminiQuotaExceeded, GeminiUserRateLimited,
                                         GeminiUnavailable, generate_text, is_gemini_available)
+from app.recommendation_engine import compare_skills, cosine_similarity, normalize_skill
 from app.database.dependencies import get_db
 from app.models.entities import (CareerGoal, Evidence, Internship, LearningDocument, MatchResult, Project, Roadmap,
                                  InternshipSkill, RoadmapTask, Skill, StudentProfile, StudentSkill, Team, TeamInvitation,
@@ -194,6 +195,53 @@ def goals(student: StudentProfile = Depends(current_student), db: Session = Depe
     return [{"id": g.id, "target_role": g.target_role, "desired_skills": g.desired_skills, "status": g.status} for g in db.query(CareerGoal).filter_by(student_id=student.id).all()]
 
 
+def _skill_gap_payload(goal: CareerGoal, goals: list[CareerGoal], claims: list[tuple[StudentSkill, Skill]], db: Session) -> dict:
+    comparison = compare_skills([skill.name for _, skill in claims], goal.desired_skills or [])
+    relevance_counts = {}
+    for other_goal in goals:
+        for name in other_goal.desired_skills or []:
+            key = normalize_skill(name)
+            relevance_counts[key] = relevance_counts.get(key, 0) + 1
+    evidence_ids = {skill_id for (skill_id,) in db.query(Evidence.skill_id).filter(
+        Evidence.student_id == goal.student_id, Evidence.skill_id.isnot(None),
+        Evidence.evidence_type.in_(["DOCUMENT_BACKED", "ASSESSMENT_BACKED", "PROJECT_BACKED"]),
+        Evidence.verification_status != "REJECTED").all()}
+    gaps = [{"skill": name, "priority": "HIGH" if relevance_counts.get(normalize_skill(name), 0) > 1 else "NORMAL",
+             "active_goal_relevance_count": relevance_counts.get(normalize_skill(name), 0)}
+            for name in comparison["missing_skills"]]
+    gaps.sort(key=lambda row: (-row["active_goal_relevance_count"], (goal.desired_skills or []).index(row["skill"])))
+    evidence_to_strengthen = []
+    claims_by_name = {normalize_skill(skill.name): claim for claim, skill in claims}
+    for match in comparison["matches"]:
+        claim = claims_by_name.get(normalize_skill(match["student_skill"]))
+        if claim and claim.skill_id not in evidence_ids:
+            evidence_to_strengthen.append({"required_skill": match["required_skill"], "profile_skill": match["student_skill"]})
+    return {"goal_id": goal.id, "target_role": goal.target_role,
+            "exact_skills": [item["required_skill"] for item in comparison["exact_matches"]],
+            "transferable_skills": comparison["related_matches"], "missing_skills": gaps,
+            "evidence_to_strengthen": evidence_to_strengthen, "method": comparison["method"],
+            "priority_basis": "Frequency across this student's active career goals; this is not labor-market demand."}
+
+
+@router.get("/career/skill-gaps")
+def career_skill_gaps(student: StudentProfile = Depends(current_student), db: Session = Depends(get_db)):
+    goals = db.query(CareerGoal).filter(CareerGoal.student_id == student.id, CareerGoal.status == "ACTIVE").all()
+    claims = (db.query(StudentSkill, Skill).join(Skill, StudentSkill.skill_id == Skill.id)
+              .filter(StudentSkill.student_id == student.id).all())
+    return [_skill_gap_payload(goal, goals, claims, db) for goal in goals]
+
+
+@router.get("/career/goals/{goal_id}/skill-gaps")
+def career_goal_skill_gaps(goal_id: str, student: StudentProfile = Depends(current_student), db: Session = Depends(get_db)):
+    goals = db.query(CareerGoal).filter(CareerGoal.student_id == student.id, CareerGoal.status == "ACTIVE").all()
+    goal = next((item for item in goals if item.id == goal_id), None)
+    if not goal:
+        raise HTTPException(404, "Career goal not found")
+    claims = (db.query(StudentSkill, Skill).join(Skill, StudentSkill.skill_id == Skill.id)
+              .filter(StudentSkill.student_id == student.id).all())
+    return _skill_gap_payload(goal, goals, claims, db)
+
+
 @router.post("/career/goals/{goal_id}/guidance")
 def career_guidance(goal_id: str, student: StudentProfile = Depends(current_student), db: Session = Depends(get_db)):
     goal = db.query(CareerGoal).filter_by(id=goal_id, student_id=student.id).first()
@@ -337,7 +385,13 @@ def matching(internship_id: str, student: StudentProfile = Depends(current_stude
     job = db.get(Internship, internship_id)
     if not job or not job.is_active: raise HTTPException(404, "Internship not found")
     result = analyze_match(db, student, job)
-    saved = MatchResult(student_id=student.id, internship_id=job.id, **result); db.add(saved); db.commit()
+    saved = MatchResult(student_id=student.id, internship_id=job.id,
+                        match_percentage=result["match_percentage"], eligibility_status=result["eligibility_status"],
+                        matching_skills=result["matching_skills"], missing_skills=result["missing_skills"],
+                        evidence_supported_skills=result["evidence_supported_skills"],
+                        unverified_skills=result["unverified_skills"], explanation=result["explanation"],
+                        recommended_actions=result["recommended_actions"])
+    db.add(saved); db.commit()
     return {"id": saved.id, "internship_id": job.id, **result}
 
 
@@ -439,19 +493,52 @@ def team_recommendations(team_id: str, student: StudentProfile = Depends(current
     if not team: raise HTTPException(404, "Team not found")
     members = {m.student_id for m in db.query(TeamMember).filter_by(team_id=team.id).all()}
     covered = set()
-    for member_id in members:
-        covered.update(row[0].casefold() for row in db.query(Skill.name).join(StudentSkill, Skill.id == StudentSkill.skill_id)
-                       .filter(StudentSkill.student_id == member_id).all())
-    uncovered_requirements = [req for req in team.required_skills if req.casefold() not in covered]
-    candidates = db.query(StudentProfile).filter(StudentProfile.id != student.id,
-                                                  StudentProfile.is_discoverable.is_(True)).all()
+    if members:
+        covered.update(normalize_skill(row[0]) for row in db.query(Skill.name).join(StudentSkill, Skill.id == StudentSkill.skill_id)
+                       .filter(StudentSkill.student_id.in_(members)).all())
+    uncovered_requirements = [req for req in team.required_skills if normalize_skill(req) not in covered]
+    if not uncovered_requirements:
+        return []
+    candidates_query = db.query(StudentProfile).filter(StudentProfile.id != student.id,
+                                                        StudentProfile.is_discoverable.is_(True))
+    if members:
+        candidates_query = candidates_query.filter(~StudentProfile.id.in_(members))
     suggestions = []
-    for candidate in candidates:
-        if candidate.id in members: continue
-        names = [row[0] for row in db.query(Skill.name).join(StudentSkill, Skill.id == StudentSkill.skill_id).filter(StudentSkill.student_id == candidate.id).all()]
-        complement = [name for name in names if any(name.casefold() == req.casefold() for req in uncovered_requirements)]
-        if complement: suggestions.append({"student_id": candidate.id, "complementary_skills": complement,
-                                           "explanation": "These skills cover project requirements not yet represented by current team members."})
+    owner_interests = [str(value).strip() for value in (student.interests or []) if str(value).strip()]
+    last_id = ""
+    while True:
+        candidates = candidates_query.filter(StudentProfile.id > last_id).order_by(StudentProfile.id).limit(100).all()
+        if not candidates:
+            break
+        last_id = candidates[-1].id
+        candidate_ids = [candidate.id for candidate in candidates]
+        candidate_skills: dict[str, list[str]] = {candidate_id: [] for candidate_id in candidate_ids}
+        for candidate_id, name in (db.query(StudentSkill.student_id, Skill.name)
+                                   .join(Skill, StudentSkill.skill_id == Skill.id)
+                                   .filter(StudentSkill.student_id.in_(candidate_ids)).all()):
+            candidate_skills[candidate_id].append(name)
+        for candidate in candidates:
+            comparison = compare_skills(candidate_skills[candidate.id], uncovered_requirements)
+            if not comparison["matches"]:
+                continue
+            candidate_interests = [str(value).strip() for value in (candidate.interests or []) if str(value).strip()]
+            shared_interests = max((cosine_similarity(a, b) for a in candidate_interests for b in owner_interests), default=0.0)
+            project_interest = max((cosine_similarity(value, team.project_description) for value in candidate_interests), default=0.0)
+            interest_score = max(shared_interests, project_interest)
+            compatibility = round(100 * (0.85 * comparison["coverage"] + 0.15 * interest_score))
+            semantic = comparison["related_matches"]
+            reason = (f"Listed skills cover {len(comparison['matches'])} of {len(uncovered_requirements)} uncovered requirements"
+                      f" ({len(comparison['exact_matches'])} exact, {len(semantic)} related). "
+                      f"Interest alignment: {round(interest_score * 100)}%." if candidate_interests or owner_interests
+                      else f"Listed skills cover {len(comparison['matches'])} of {len(uncovered_requirements)} uncovered requirements.")
+            suggestions.append({"student_id": candidate.id,
+                                "complementary_skills": list(dict.fromkeys(item["student_skill"] for item in comparison["matches"])),
+                                "covered_requirements": list(dict.fromkeys(item["required_skill"] for item in comparison["matches"])),
+                                "related_matches": semantic, "compatibility_score": compatibility,
+                                "score_breakdown": {"skill_complement": round(comparison["coverage"] * 100, 2),
+                                                    "interest_alignment": round(interest_score * 100, 2)},
+                                "explanation": reason + " Recommendations only include students who opted in to discovery; listed skills are not independently verified."})
+    suggestions.sort(key=lambda item: (-item["compatibility_score"], item["student_id"]))
     return suggestions
 
 
@@ -468,11 +555,12 @@ def explain_team_recommendation(team_id: str, candidate_id: str, student: Studen
                         .filter(StudentSkill.student_id == candidate.id).all()]
     team_skills = set()
     for member_id in members:
-        team_skills.update(row[0].casefold() for row in db.query(Skill.name).join(StudentSkill, Skill.id == StudentSkill.skill_id)
+        team_skills.update(normalize_skill(row[0]) for row in db.query(Skill.name).join(StudentSkill, Skill.id == StudentSkill.skill_id)
                            .filter(StudentSkill.student_id == member_id).all())
-    uncovered = [name for name in (team.required_skills or []) if name.casefold() not in team_skills]
-    complement = [name for name in candidate_skills if name.casefold() in {x.casefold() for x in uncovered}]
-    if not complement: raise HTTPException(404, "Recommendation not found")
+    uncovered = [name for name in (team.required_skills or []) if normalize_skill(name) not in team_skills]
+    comparison = compare_skills(candidate_skills, uncovered)
+    if not comparison["matches"]: raise HTTPException(404, "Recommendation not found")
+    complement = list(dict.fromkeys(item["student_skill"] for item in comparison["matches"]))
     context = f"Project: {team.project_description}\nTeam required skills not currently represented: {uncovered}\nOpted-in candidate complementary skills: {complement}"
     answer = _ai_text(student.user_id, "Explain the existing compatibility recommendation and suggest a suitable project role based only on the supplied complementary skills. Do not infer personal traits or reveal identity.", context)
     return {"candidate_id": candidate.id, "guidance": answer or "The candidate's listed skills cover: " + ", ".join(complement) + ". A suitable role would use those skills on the project deliverables.",

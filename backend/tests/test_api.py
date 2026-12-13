@@ -381,4 +381,101 @@ def test_team_recommendations_require_discoverability_and_minimize_profile_data(
                                      params={"team_id": team.json()["id"]})
         assert recommendations.status_code == 200
         assert [row["student_id"] for row in recommendations.json()] == [visible_profile["id"]]
-        assert set(recommendations.json()[0]) == {"student_id", "complementary_skills", "explanation"}
+        recommendation = recommendations.json()[0]
+        assert {"student_id", "complementary_skills", "covered_requirements", "related_matches",
+                "compatibility_score", "score_breakdown", "explanation"} == set(recommendation)
+        assert "email" not in recommendation and "full_name" not in recommendation
+        assert 0 <= recommendation["compatibility_score"] <= 100
+        assert recommendation["complementary_skills"] == ["TeamSync Privacy Skill"]
+
+
+def test_career_skill_gaps_are_personalized_recomputed_and_owner_scoped():
+    with setup_client() as client:
+        registration = client.post("/api/v1/auth/register", json={"email": "skill-gaps@example.edu",
+            "password": "safe-password-123", "full_name": "Skill Gap Student"})
+        other = client.post("/api/v1/auth/register", json={"email": "skill-gaps-other@example.edu",
+            "password": "safe-password-123", "full_name": "Other Student"})
+        headers = {"Authorization": f"Bearer {registration.json()['access_token']}"}
+        other_headers = {"Authorization": f"Bearer {other.json()['access_token']}"}
+        first = client.post("/api/v1/career/goals", headers=headers, json={"target_role": "ML Engineer",
+            "desired_skills": ["Machine Learning", "Python"]}).json()
+        client.post("/api/v1/career/goals", headers=headers, json={"target_role": "Data Scientist",
+            "desired_skills": ["Python"]})
+        skill = client.post("/api/v1/students/me/skills", headers=headers,
+                            json={"name": "machine learning engineer"})
+        assert skill.status_code == 201
+        analysis = client.get(f"/api/v1/career/goals/{first['id']}/skill-gaps", headers=headers)
+        assert analysis.status_code == 200
+        assert analysis.json()["transferable_skills"][0]["required_skill"] == "Machine Learning"
+        assert analysis.json()["missing_skills"] == [{"skill": "Python", "priority": "HIGH", "active_goal_relevance_count": 2}]
+        assert analysis.json()["evidence_to_strengthen"] == [{"required_skill": "Machine Learning", "profile_skill": "machine learning engineer"}]
+        assert client.get(f"/api/v1/career/goals/{first['id']}/skill-gaps", headers=other_headers).status_code == 404
+        profile_skills = client.get("/api/v1/students/me/skills", headers=headers).json()
+        project = client.post("/api/v1/students/me/projects", headers=headers, json={
+            "title": "Model evaluation notebook", "description": "Compare model performance",
+            "skill_ids": [profile_skills[0]["skill_id"]]})
+        assert project.status_code == 201
+        refreshed = client.get("/api/v1/career/skill-gaps", headers=headers).json()
+        assert refreshed[0]["evidence_to_strengthen"] == []
+        assert len(refreshed) == 2
+
+
+def test_team_recommendations_include_semantic_complement_and_shared_interest_without_pii():
+    with setup_client() as client:
+        owner_reg = client.post("/api/v1/auth/register", json={"email": "semantic-team-owner@example.edu",
+            "password": "safe-password-123", "full_name": "Private Owner"})
+        candidate_reg = client.post("/api/v1/auth/register", json={"email": "semantic-team-candidate@example.edu",
+            "password": "safe-password-123", "full_name": "Private Candidate"})
+        owner = {"Authorization": f"Bearer {owner_reg.json()['access_token']}"}
+        candidate = {"Authorization": f"Bearer {candidate_reg.json()['access_token']}"}
+        client.put("/api/v1/students/me", headers=owner, json={"interests": ["AI research"]})
+        candidate_profile = client.get("/api/v1/students/me", headers=candidate).json()
+        client.put("/api/v1/students/me", headers=candidate, json={"interests": ["AI research"], "is_discoverable": True})
+        client.post("/api/v1/students/me/skills", headers=candidate, json={"name": "machine learning engineer"})
+        team = client.post("/api/v1/teams", headers=owner, json={"name": "Research team",
+            "project_description": "Create an AI research demo", "required_skills": ["machine learning"]}).json()
+        result = client.get("/api/v1/teams/recommendations", headers=owner, params={"team_id": team["id"]})
+        assert result.status_code == 200
+        assert len(result.json()) == 1
+        row = result.json()[0]
+        assert row["student_id"] == candidate_profile["id"]
+        assert row["covered_requirements"] == ["machine learning"]
+        assert row["related_matches"][0]["student_skill"] == "machine learning engineer"
+        assert row["score_breakdown"]["interest_alignment"] > 0
+        assert "email" not in row and "full_name" not in row
+
+
+def test_hybrid_internship_match_recalculates_after_evidence_profile_and_roadmap_progress():
+    with setup_client() as client:
+        job = Internship(title="Machine Learning Internship", organization="Research Lab", description="Study models",
+                         eligible_branches=["Computer Science"], min_academic_year=2,
+                         required_skills=["Machine Learning"], is_demo=True)
+        with TestingSession() as db:
+            db.add(job); db.commit(); job_id = job.id
+        registration = client.post("/api/v1/auth/register", json={"email": "hybrid-match@example.edu",
+            "password": "safe-password-123", "full_name": "Hybrid Match"})
+        headers = {"Authorization": f"Bearer {registration.json()['access_token']}"}
+        client.put("/api/v1/students/me", headers=headers, json={"interests": ["Machine Learning"]})
+        client.post("/api/v1/students/me/skills", headers=headers, json={"name": "machine learning engineer"})
+        goal = client.post("/api/v1/career/goals", headers=headers, json={"target_role": "Machine Learning Engineer",
+            "desired_skills": ["Machine Learning"]}).json()
+        roadmap = client.post("/api/v1/career/roadmap/generate", headers=headers,
+                              params={"goal_id": goal["id"]}).json()
+        first = client.post(f"/api/v1/matching/analyze/{job_id}", headers=headers).json()
+        assert first["matching_method"] == "hybrid_exact_alias_tfidf_cosine"
+        assert first["related_matches"][0]["student_skill"] == "machine learning engineer"
+        assert first["eligibility_status"] == "INSUFFICIENT_INFORMATION"
+        assert first["score_breakdown"]["completed_roadmap_progress"] == 0
+        profile = client.get("/api/v1/students/me/skills", headers=headers).json()[0]
+        project = client.post("/api/v1/students/me/projects", headers=headers, json={
+            "title": "Model study", "description": "Evaluate a model", "skill_ids": [profile["skill_id"]]})
+        assert project.status_code == 201
+        client.put("/api/v1/students/me", headers=headers, json={"branch": "Computer Science", "academic_year": 2})
+        updated = client.put(f"/api/v1/career/roadmap/tasks/{roadmap['tasks'][0]['id']}", headers=headers,
+                             json={"status": "COMPLETED"})
+        assert updated.status_code == 200
+        second = client.post(f"/api/v1/matching/analyze/{job_id}", headers=headers).json()
+        assert second["eligibility_status"] == "ELIGIBLE"
+        assert second["evidence_supported_skills"] == ["machine learning engineer"]
+        assert second["score_breakdown"]["completed_roadmap_progress"] == 100
+        assert second["recommendation_score"] > first["recommendation_score"]
