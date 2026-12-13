@@ -148,6 +148,30 @@ def test_upload_rejects_content_type_spoofing():
     app.dependency_overrides.clear()
 
 
+def test_uploads_return_reviewable_skill_suggestions_without_verifying_them(monkeypatch, tmp_path):
+    monkeypatch.setattr(settings, "upload_dir", str(tmp_path))
+    with setup_client() as client:
+        registration = client.post("/api/v1/auth/register", json={
+            "email": "skill-extraction@example.edu", "password": "safe-password-123", "full_name": "Skill Student"
+        })
+        headers = {"Authorization": f"Bearer {registration.json()['access_token']}"}
+        document = client.post("/api/v1/documents/upload", headers=headers,
+                               files={"file": ("notes.txt", b"I used Python, SQL, and React in class.", "text/plain")})
+        assert document.status_code == 201
+        assert document.json()["skill_suggestions"] == ["python", "react", "sql"]
+        assert document.json()["skill_text_extracted"] is True
+        assert document.json()["skill_extraction_method"] == "dictionary_pattern_matching"
+        # Extraction suggests; it never silently adds a verified/student skill.
+        assert client.get("/api/v1/students/me/skills", headers=headers).json() == []
+
+        evidence = client.post("/api/v1/evidence/upload", headers=headers,
+                               files={"file": ("proof.txt", b"Python and SQL evidence text.", "text/plain")})
+        assert evidence.status_code == 201
+        assert evidence.json()["skill_suggestions"] == ["python", "sql"]
+        assert evidence.json()["skill_text_extracted"] is True
+    app.dependency_overrides.clear()
+
+
 def test_upload_validation_filename_size_and_valid_pdf(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "upload_dir", str(tmp_path))
     with setup_client() as client:

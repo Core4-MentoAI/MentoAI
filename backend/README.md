@@ -127,8 +127,8 @@ The suite covers auth success/failure and token validity, protected routes, prof
 
 ## Known limitations
 
-- Matching and roadmap generation are deterministic baselines, not ML. Weights are simple and configurable.
+- Internship matching and roadmap generation are deterministic baselines, not trained ML. The uploaded-text skill suggester reuses the repository dictionary matcher; it is a pattern match and never verifies proficiency. The separate `ml/job_matching.py` experiment loads `all-MiniLM-L6-v2` eagerly and requires `sentence-transformers`/PyTorch, which are not backend dependencies and are not loaded by the API.
 - Document summary is a text excerpt, not generated summarization. Document Q&A explicitly returns that no provider is configured.
-- Resume skill extraction, assessments, applications, and verification review workflows are not implemented as API flows.
+- Text uploads return optional `skill_suggestions` with `skill_extraction_method=dictionary_pattern_matching`; students must explicitly add suggestions, which remain self-declared until separately reviewed. Scanned-image OCR, assessments, applications, and verification review workflows are not implemented as API flows.
 - PNG/JPEG validation checks signatures and basic file endings; no malware scan or full image decoder is installed. No external object storage, rate limiting, email verification, password reset, or full-text search is configured.
 - The API stores extracted document text in the database and uploads on local disk. Deployments need private durable storage, retention controls, and operational backup policies.

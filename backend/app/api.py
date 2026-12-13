@@ -6,6 +6,7 @@ from app.core.config import settings
 from app.core.dependencies import current_student, current_user
 from app.core.security import create_access_token, hash_password, verify_password
 from app.file_security import display_filename, student_storage_path, validate_upload
+from app.integrations.ml.skill_extraction import extract_document_text, extract_skills
 from app.database.dependencies import get_db
 from app.models.entities import (CareerGoal, Evidence, Internship, LearningDocument, MatchResult, Project, Roadmap,
                                  InternshipSkill, RoadmapTask, Skill, StudentProfile, StudentSkill, Team, TeamInvitation,
@@ -125,6 +126,8 @@ async def upload_evidence(file: UploadFile = File(...), skill_id: str | None = N
     if skill_id and not db.get(Skill, skill_id): raise HTTPException(404, "Skill not found")
     content = await file.read(settings.max_upload_bytes + 1)
     extension = validate_upload(content, file.content_type, file.filename)
+    extracted_text = extract_document_text(content, extension)
+    skill_suggestions = extract_skills(extracted_text)
     safe_name = display_filename(file.filename)
     stored = student_storage_path(student.id, extension)
     stored.write_bytes(content)
@@ -145,7 +148,9 @@ async def upload_evidence(file: UploadFile = File(...), skill_id: str | None = N
         db.rollback()
         stored.unlink(missing_ok=True)
         raise
-    return {"id": evidence.id, "evidence_type": evidence.evidence_type, "verification_status": evidence.verification_status}
+    return {"id": evidence.id, "evidence_type": evidence.evidence_type, "verification_status": evidence.verification_status,
+            "skill_suggestions": skill_suggestions, "skill_text_extracted": extracted_text is not None,
+            "skill_extraction_method": "dictionary_pattern_matching"}
 
 
 @router.get("/students/me/evidence")
@@ -381,13 +386,7 @@ async def upload_document(file: UploadFile = File(...), student: StudentProfile 
     name = display_filename(file.filename)
     path = student_storage_path(student.id, extension)
     path.write_bytes(content)
-    extracted = None
-    if file.content_type == "text/plain": extracted = content.decode("utf-8", errors="replace")
-    else:
-        try:
-            import fitz
-            with fitz.open(stream=content, filetype="pdf") as pdf: extracted = "\n".join(page.get_text() for page in pdf)
-        except Exception: extracted = None
+    extracted = extract_document_text(content, extension)
     doc = LearningDocument(student_id=student.id, file_name=name, stored_path=str(path), mime_type=file.content_type, byte_size=len(content), extracted_text=extracted)
     db.add(doc)
     try:
@@ -396,7 +395,10 @@ async def upload_document(file: UploadFile = File(...), student: StudentProfile 
         db.rollback()
         path.unlink(missing_ok=True)
         raise
-    return {"id": doc.id, "file_name": name, "text_extracted": extracted is not None}
+    return {"id": doc.id, "file_name": name, "text_extracted": extracted is not None,
+            "skill_suggestions": extract_skills(extracted),
+            "skill_text_extracted": extracted is not None,
+            "skill_extraction_method": "dictionary_pattern_matching"}
 
 
 @router.get("/documents")

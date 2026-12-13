@@ -14,6 +14,10 @@ export function BackendWorkspace() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [skillSuggestions, setSkillSuggestions] = useState<string[]>([]);
+  const [addedSkillSuggestions, setAddedSkillSuggestions] = useState<string[]>([]);
+  const [suggestionsHaveText, setSuggestionsHaveText] = useState(false);
+  const [hasSkillExtraction, setHasSkillExtraction] = useState(false);
   const [teamRecommendations, setTeamRecommendations] = useState<Record<string, Row[]>>({});
   const [internshipFilters, setInternshipFilters] = useState('');
   const [busy, setBusy] = useState(false);
@@ -31,9 +35,10 @@ export function BackendWorkspace() {
     finally { setLoading(false); }
   }, [path, internshipFilters]);
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => { setSkillSuggestions([]); setAddedSkillSuggestions([]); setHasSkillExtraction(false); }, [path]);
   const run = async (action: () => Promise<unknown>) => {
     setBusy(true); setError(''); setNotice('');
-    try { const result = await action(); if (result && typeof result === 'object' && 'summary' in result) setNotice(String((result as Row).summary)+' — '+String((result as Row).notice||'')); else if (result && typeof result === 'object' && 'match_percentage' in result) setNotice(`Baseline match: ${(result as Row).match_percentage}% · ${(result as Row).eligibility_status}. ${(result as Row).explanation||''}`); await load(); }
+    try { const result = await action(); if (result && typeof result === 'object' && 'summary' in result) setNotice(String((result as Row).summary)+' — '+String((result as Row).notice||'')); else if (result && typeof result === 'object' && 'match_percentage' in result) setNotice(`Baseline match: ${(result as Row).match_percentage}% · ${(result as Row).eligibility_status}. ${(result as Row).explanation||''}`); if (result && typeof result === 'object' && 'skill_suggestions' in result) { const upload = result as Row; setSkillSuggestions(Array.isArray(upload.skill_suggestions) ? upload.skill_suggestions : []); setAddedSkillSuggestions([]); setSuggestionsHaveText(Boolean(upload.skill_text_extracted)); setHasSkillExtraction(true); } await load(); }
     catch (e) { setError(e instanceof ApiError ? e.message : e instanceof Error ? e.message : 'Action failed.'); }
     finally { setBusy(false); }
   };
@@ -49,9 +54,24 @@ export function BackendWorkspace() {
   const rows = Array.isArray(data) ? data : [];
   const title = ({ '/dashboard': 'Your CareerBridge dashboard', '/passport': 'Evidence based Skill Passport', '/career': 'Career Navigator', '/internships': 'Internship Matcher', '/teams': 'TeamSync', '/companion': 'Academic Assistant' } as Record<string, string>)[path] || 'CareerBridge';
   const upload = (form: FormData, endpoint: string) => apiClient.postForm(endpoint, form);
+  const addSuggestedSkill = async (name: string) => {
+    setBusy(true); setError('');
+    try {
+      await apiClient.post('/students/me/skills', { name });
+      setAddedSkillSuggestions(current => [...current, name]);
+      setNotice(`${name} was added as self-declared. Uploaded text does not verify skill proficiency.`);
+      await load();
+    } catch (e) { setError(e instanceof ApiError ? e.message : e instanceof Error ? e.message : 'Could not add this skill.'); }
+    finally { setBusy(false); }
+  };
   return <section className="mx-auto w-full max-w-6xl space-y-5">
     <div className={card}><div className="text-xs font-bold uppercase tracking-wider text-[#007BA7]">Learn → Build → Verify → Match → Grow</div><h1 className="mt-2 text-2xl font-bold">{title}</h1><p className="mt-2 text-sm text-slate-600 dark:text-slate-300">Live data from CareerBridge API. Matching and roadmap outputs are rule based; they are not trained AI predictions.</p>
     {loading && <p className="mt-4 text-sm" role="status">Loading your data…</p>}{error && <p className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950" role="alert">{error}</p>}{notice && <p className="mt-4 rounded-lg bg-sky-50 p-3 text-sm text-sky-900 dark:bg-sky-950 dark:text-sky-100">{notice}</p>}</div>
+    {hasSkillExtraction && <div className={card}>
+      <h2 className="font-semibold">Possible skills found in uploaded text</h2>
+      <p className="mt-1 text-xs text-slate-500">Dictionary matches are suggestions only. Review each one; adding a skill records it as self-declared and does not verify proficiency.</p>
+      {skillSuggestions.length ? <ul className="mt-3 flex flex-wrap gap-2">{skillSuggestions.map(skill => <li key={skill}>{addedSkillSuggestions.includes(skill) ? <span className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{skill} added as self-declared</span> : <button type="button" disabled={busy} onClick={() => void addSuggestedSkill(skill)} className={button}>Add {skill}</button>}</li>)}</ul> : <p className="mt-3 text-sm text-slate-500">{suggestionsHaveText ? 'No listed skill terms were found.' : 'No readable text was available; image OCR is not enabled.'}</p>}
+    </div>}
     {path === '/dashboard' && <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{Object.entries((data && !Array.isArray(data) ? data : {}) as Row).map(([key, value]) => <div className={card} key={key}><p className="text-xs uppercase text-slate-500">{key.replace(/_/g, ' ')}</p><p className="mt-2 text-3xl font-bold">{String(value)}</p></div>)}<div className={`${card} sm:col-span-2 lg:col-span-4 flex flex-wrap gap-3`}>{[['Skill Passport','/passport'],['Career Navigator','/career'],['Internships','/internships'],['TeamSync','/teams'],['Academic Assistant','/companion']].map(([name, href]) => <Link className="text-sm font-semibold text-[#007BA7] underline" to={href} key={href}>{name}</Link>)}</div></div>}
     {path === '/passport' && <><form className={card+' grid gap-3 sm:grid-cols-2'} onSubmit={submit(f => apiClient.put('/students/me', {institution: String(f.get('institution')||'') }))}><h2 className="font-semibold sm:col-span-2">Profile</h2><p className="text-sm text-slate-600">Current institution: {(Array.isArray(data)?data[0]?.institution:null)||'Not provided'}</p><input className={input} name="institution" placeholder="Institution"/><button className={button} disabled={busy}>Save profile</button></form><form className={card+' grid gap-3 sm:grid-cols-3'} onSubmit={submit(f => apiClient.post('/students/me/skills',{name:String(f.get('name')),proficiency:Number(f.get('proficiency'))||null}))}><h2 className="font-semibold sm:col-span-3">Add a self declared skill</h2><input required className={input} name="name" placeholder="Skill name"/><input className={input} name="proficiency" type="number" min="1" max="5" placeholder="Proficiency 1–5"/><button className={button} disabled={busy}>Add skill</button></form><form className={card+' flex flex-wrap items-center gap-3'} onSubmit={submit(f => upload(f,`/evidence/upload${f.get('skill_id')?`?skill_id=${encodeURIComponent(String(f.get('skill_id')))}`:''}`))}><label className="text-sm font-semibold">Attach evidence file <input className="ml-2 text-sm" required type="file" name="file" accept=".pdf,.txt,.png,.jpg,.jpeg"/></label><select className={input+' max-w-xs'} name="skill_id"><option value="">Evidence not linked to a skill</option>{(Array.isArray(data)?data[1]:[]).map((s:Row)=><option value={s.skill_id} key={s.skill_id}>{s.name}</option>)}</select><button className={button} disabled={busy}>Upload evidence</button><p className="text-xs text-slate-500">Uploaded evidence is pending review and does not automatically verify a skill.</p></form><div className="grid gap-4 md:grid-cols-2"><List title="My skills" rows={Array.isArray(data) ? data[1] : []} empty="No skills yet."/><List title="Uploaded evidence" rows={Array.isArray(data) ? data[2] : []} empty="No evidence uploaded."/></div></>}
     {path === '/passport' && <><form className={card} onSubmit={submit(f=>apiClient.post('/students/me/projects',{title:String(f.get('title')),description:String(f.get('description')||'')||null,url:String(f.get('url')||'')||null,skill_ids:f.getAll('skill_ids')}))}><h2 className="font-semibold">Build: add a project and skill evidence</h2><div className="mt-3 grid gap-3 sm:grid-cols-2"><input required className={input} name="title" placeholder="Project title"/><input className={input} name="url" type="url" placeholder="Project URL (optional)"/><input className={input+' sm:col-span-2'} name="description" placeholder="Project description"/><select multiple className={input+' sm:col-span-2'} name="skill_ids" aria-label="Skills demonstrated by project">{(Array.isArray(data)?data[1]:[]).map((s:Row)=><option value={s.skill_id} key={s.skill_id}>{s.name}</option>)}</select><button className={button} disabled={busy}>Save project evidence</button></div></form><List title="Projects" rows={Array.isArray(data)?data[3]:[]} empty="No projects yet."/></>}
